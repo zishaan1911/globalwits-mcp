@@ -1,0 +1,9 @@
+name: timber_plywood_lvl
+title: Plywood, LVL & Multi-layer Panels (HS 4412) Trade Intelligence Report
+description: Recurring GTIS6.0 report covering plywood, LVL, blockboard, and multi-layer timber panels (HS 4412).
+date_window: last_30_days
+hs_category: plywood_lvl_panels
+direction: all
+limit: 1000
+top_n: 15
+output_prefix: timber_plywood_4412

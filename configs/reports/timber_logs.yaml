@@ -1,0 +1,9 @@
+name: timber_logs
+title: Rough Logs (HS 4403) Trade Intelligence Report
+description: Recurring GTIS6.0 report covering softwood, tropical, and temperate hardwood rough logs (HS 4403).
+date_window: last_30_days
+hs_category: logs
+direction: all
+limit: 1000
+top_n: 15
+output_prefix: timber_logs_4403

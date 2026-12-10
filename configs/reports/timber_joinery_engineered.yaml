@@ -1,0 +1,9 @@
+name: timber_joinery_engineered
+title: Builders Joinery, Flooring & Structural Timber (HS 4418) Trade Report
+description: Recurring GTIS6.0 report covering doors, windows, flooring panels, glulam, CLT, and I-beams (HS 4418).
+date_window: last_30_days
+hs_category: builders_joinery_engineered
+direction: all
+limit: 1000
+top_n: 15
+output_prefix: timber_joinery_4418

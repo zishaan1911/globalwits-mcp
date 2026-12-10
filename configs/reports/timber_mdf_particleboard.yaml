@@ -1,0 +1,19 @@
+name: timber_mdf_particleboard
+title: Particle Board, OSB & MDF/Fibreboard (HS 4410-4411) Trade Report
+description: Recurring GTIS6.0 report covering particle board, OSB, MDF, and fibreboard panels.
+date_window: last_30_days
+hs_codes:
+  - "441011"
+  - "441012"
+  - "441019"
+  - "441090"
+  - "441112"
+  - "441113"
+  - "441114"
+  - "441192"
+  - "441193"
+  - "441194"
+direction: all
+limit: 1000
+top_n: 15
+output_prefix: timber_boards_4410_4411
