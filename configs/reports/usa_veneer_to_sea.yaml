@@ -1,0 +1,22 @@
+name: usa_veneer_to_sea
+title: USA Veneer to SEA
+description: Veneer sheets (HS 4408) from USA & Canada to SEA (separate for ID, MY, TH, VN).
+date_window: last_6_months
+hs_codes:
+  - "4408"
+hs_expand_4digit: true
+origin_group: us_canada
+destination_group: sea
+split_by: destination_country
+split_output_mode: separate_files
+classify_species: true
+output_views:
+  - executive_summary
+  - purchaser_supplier
+  - purchaser_species
+  - supplier_purchaser
+  - monthly_trend
+  - raw_data
+limit: 1000
+top_n: 25
+output_prefix: usa_veneer_to_sea

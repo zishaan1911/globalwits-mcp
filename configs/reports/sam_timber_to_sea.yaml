@@ -1,0 +1,22 @@
+name: sam_timber_to_sea
+title: SAM Timber to SEA
+description: Sawn timber (HS 4407) from South & Central America to SEA (separate for ID, MY, TH, VN).
+date_window: last_6_months
+hs_codes:
+  - "4407"
+hs_expand_4digit: true
+origin_group: sam_origins
+destination_group: sea
+split_by: destination_country
+split_output_mode: separate_files
+classify_species: true
+output_views:
+  - executive_summary
+  - purchaser_supplier
+  - purchaser_species
+  - supplier_purchaser
+  - monthly_trend
+  - raw_data
+limit: 1000
+top_n: 25
+output_prefix: sam_timber_to_sea

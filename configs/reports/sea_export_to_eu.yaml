@@ -1,0 +1,23 @@
+name: sea_export_to_eu
+title: SEA Export to EU
+description: Shaped wood & builders joinery (HS 4409 & 4418) exported from SEA (separate for ID, MY, TH, VN) to Europe & Canada.
+date_window: last_6_months
+hs_codes:
+  - "4409"
+  - "4418"
+hs_expand_4digit: true
+origin_group: sea
+destination_group: eu_timber
+split_by: origin_country
+split_output_mode: separate_files
+classify_species: true
+output_views:
+  - executive_summary
+  - purchaser_supplier
+  - purchaser_species
+  - supplier_purchaser
+  - monthly_trend
+  - raw_data
+limit: 1000
+top_n: 25
+output_prefix: sea_export_to_eu
