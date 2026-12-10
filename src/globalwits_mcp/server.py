@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, timezone
 import hashlib
 import json
@@ -484,7 +485,8 @@ async def globalwits_app_save_credentials(username: str, password: str, sign_in_
     if not username or not password:
         return {"ok": False, "error_code": "INVALID_CREDENTIALS", "message": "Enter both a username and a password."}
     try:
-        save_credentials(username, password)
+        # In a thread: a locked keyring can wait on a system prompt, which must not block the server.
+        await asyncio.to_thread(save_credentials, username, password)
     except Exception as exc:
         return {"ok": False, "error_code": "CREDENTIAL_STORE_FAILED", "message": str(exc)}
     out: dict[str, Any] = {"ok": True, "sign_in": _sign_in_info()}
