@@ -14,6 +14,7 @@ from playwright.async_api import Page, async_playwright
 from globalwits_mcp.config import GlobalWitsSettings, get_settings
 from globalwits_mcp.credentials import get_credentials
 from globalwits_mcp.scraper.models import AuthStatus
+from globalwits_mcp.scraper.popups import PopupGuard
 
 CHROME_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -288,8 +289,10 @@ async def auto_login(settings: GlobalWitsSettings | None = None, on_progress=Non
             context = await browser.new_context(user_agent=CHROME_USER_AGENT, viewport={"width": 1360, "height": 960})
             page = await context.new_page()
             page.set_default_timeout(cfg.timeout_ms)
+            guard = await PopupGuard(page, context, emit).start()
             await page.goto(cfg.base_url.rstrip("/") + LOGIN_URL_PATH, wait_until="domcontentloaded")
             await page.wait_for_timeout(1500)
+            await guard.dismiss()
             outcome = await _submit_credentials(page, cfg, emit)
             if outcome == "signed_in":
                 if await _finish_and_save(page, context, cfg):
@@ -357,8 +360,10 @@ async def login_until_ready(
             context = await browser.new_context(**context_kwargs)
             page = await context.new_page()
             page.set_default_timeout(cfg.timeout_ms)
+            guard = await PopupGuard(page, context, emit).start()
             await page.goto(cfg.trade_search_url, wait_until="domcontentloaded")
             await page.wait_for_timeout(1500)
+            await guard.dismiss()
             if cfg.has_credentials and is_login_url(page.url):
                 result = await _submit_credentials(page, cfg, emit)
                 if result == "verification":
