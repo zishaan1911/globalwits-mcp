@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+dist/
+build/
+.pytest_cache/
+
+# Node / UI build
+ui/node_modules/
+
+# Secrets, auth state & local outputs
+.env
+.state/
+downloads/
+reports/
+*.xlsx
+*.csv
