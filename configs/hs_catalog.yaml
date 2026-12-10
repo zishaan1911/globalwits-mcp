@@ -1,0 +1,316 @@
+# Master HS Chapter 44 (Wood & Timber) Catalog
+# Source: User-provided 399-row HS Chapter 44 schedule (109 unique 6-digit HS codes)
+
+categories:
+  wood_chips:
+    label: Wood Chips
+    codes:
+      "440122":
+        summary: Eucalyptus wood chips (non-coniferous)
+        descriptions:
+          - Eucalyptus Wood Chips
+
+  logs:
+    label: Rough Logs
+    codes:
+      "440321":
+        summary: Pine logs (>=15 cm) — Pinus sylvestris, Radiata pine, other pine
+        descriptions:
+          - Pinus sylvestris logs with a minimum section dimension of 15 cm and above
+          - Radiata pine logs with a minimum section dimension of 15 cm and above
+          - Other logs of pine (Pinus genus) with a minimum section dimension of 15 cm and above
+      "440324":
+        summary: Spruce and fir logs (<15 cm)
+        descriptions:
+          - Other spruce and fir logs with a minimum section dimension less than 15 cm
+      "440325":
+        summary: Larch, Douglas fir, and other softwood logs (>=15 cm)
+        descriptions:
+          - Larch logs with a minimum section dimension of 15 cm and above
+          - Douglas fir logs with a minimum section size of 15 cm and above
+          - Other softwood logs with a minimum section dimension of 15 cm and above
+      "440326":
+        summary: Larch, Douglas fir, and other softwood logs (<15 cm)
+        descriptions:
+          - Larch logs with a minimum section dimension less than 15 cm
+          - Douglas fir logs with a minimum section size less than 15 cm
+          - Other softwood logs with a minimum section dimension less than 15 cm
+      "440341":
+        summary: Red meranti logs
+        descriptions:
+          - Other red meranti logs
+      "440342":
+        summary: Teak logs
+        descriptions:
+          - Teak logs
+      "440349":
+        summary: Okoume, Dipterocarp, and other tropical logs
+        descriptions:
+          - Other Oakman OKOUME logs
+          - Other Dipterocarp logs
+          - Other tropical logs
+      "440391":
+        summary: Oak logs
+        descriptions:
+          - Other oak logs
+      "440393":
+        summary: Beech / Acacia logs (>=15 cm)
+        descriptions:
+          - Acacia wood (beech wood), with minimum section dimensions of 15 cm and above
+      "440394":
+        summary: Beech logs (Fagus)
+        descriptions:
+          - Other Fagus longipetiolata Seem (beech)
+      "440395":
+        summary: Birch logs (>=15 cm)
+        descriptions:
+          - Other birch, with a minimum section size of 15 cm and above
+      "440397":
+        summary: Poplar logs
+        descriptions:
+          - Poplar logs
+      "440398":
+        summary: Eucalyptus logs
+        descriptions:
+          - Eucalyptus logs
+      "440399":
+        summary: Rosewood, Paulownia, Ash, North American hardwood, and other temperate logs
+        descriptions:
+          - Other rosewood logs
+          - Paulownia wood logs
+          - Ash log
+          - Other North American hardwoods
+          - Other unlisted temperate endangered non-softwood logs
+          - Other unlisted temperate non-softwood logs
+
+  sleepers:
+    label: Railway & Tramway Sleepers
+    codes:
+      "440611":
+        summary: Unimpregnated softwood sleepers
+      "440612":
+        summary: Unimpregnated non-softwood sleepers
+      "440691":
+        summary: Impregnated softwood sleepers
+      "440692":
+        summary: Impregnated non-softwood sleepers
+
+  sawn_timber:
+    label: Sawn Timber & Lumber
+    codes:
+      "440711":
+        summary: Pine sawn timber (red pine, camphor pine, radiata pine, other pine)
+      "440712":
+        summary: Spruce and fir sawn timber
+      "440713":
+        summary: Spruce-pine-fir (SPF) sawn timber
+      "440714":
+        summary: Hemlock-fir sawn timber
+      "440719":
+        summary: Douglas fir and other softwood sawn timber
+      "440721":
+        summary: Mahogany sawn timber
+      "440722":
+        summary: Virola, Imbuia, and Balsa sawn timber
+      "440723":
+        summary: Teak sawn timber
+      "440725":
+        summary: Red meranti sawn timber
+      "440726":
+        summary: White meranti, white lauan, white seraya, yellow meranti sawn timber
+      "440727":
+        summary: Sapele sawn timber
+      "440728":
+        summary: Iroko sawn timber
+      "440729":
+        summary: African mahogany, Merbau, tropical rosewood, Ramin, other tropical sawn timber
+      "440791":
+        summary: Oak sawn timber (Mongolian oak & other oak)
+      "440792":
+        summary: Beech sawn timber
+      "440793":
+        summary: Maple sawn timber
+      "440794":
+        summary: Cherry sawn timber
+      "440795":
+        summary: Ash sawn timber
+      "440796":
+        summary: Birch sawn timber
+      "440797":
+        summary: Poplar sawn timber
+      "440799":
+        summary: Rosewood, Paulownia, North American hardwood, agarwood, and other sawn timber
+
+  veneer:
+    label: Veneer Sheets
+    codes:
+      "440810":
+        summary: Softwood veneer sheets
+      "440831":
+        summary: Red meranti veneer sheets
+      "440839":
+        summary: Mahogany, Ramin, and other tropical wood veneer sheets
+      "440890":
+        summary: Temperate hardwood, bamboo, and other veneer sheets
+
+  shaped_wood_flooring:
+    label: Continuously Shaped Wood & Flooring Strips
+    codes:
+      "440910":
+        summary: Coniferous continuously shaped wood and flooring strips
+      "440921":
+        summary: Bamboo flooring strips and shaped bamboo
+      "440922":
+        summary: Tropical wood flooring strips and shaped tropical wood
+      "440929":
+        summary: Other non-coniferous flooring strips and shaped wood
+
+  particle_board_osb:
+    label: Particle Board & OSB
+    codes:
+      "441011":
+        summary: Wooden particle board
+      "441012":
+        summary: Oriented strand board (OSB)
+      "441019":
+        summary: Other wooden boards
+      "441090":
+        summary: Other particle board and ligneous boards
+
+  mdf_fibreboard:
+    label: MDF & Fibreboard
+    codes:
+      "441112":
+        summary: MDF thickness <= 5 mm
+      "441113":
+        summary: MDF thickness > 5 mm to <= 9 mm
+      "441114":
+        summary: MDF thickness > 9 mm
+      "441192":
+        summary: Other fibreboard density > 0.8 g/cm3
+      "441193":
+        summary: Other fibreboard density 0.5–0.8 g/cm3
+      "441194":
+        summary: Other fibreboard density <= 0.5 g/cm3
+
+  plywood_lvl_panels:
+    label: Plywood, LVL, Blockboard & Multi-layer Panels
+    codes:
+      "441210":
+        summary: Bamboo plywood and multi-layer bamboo boards
+      "441231":
+        summary: Plywood with tropical wood outer ply
+      "441233":
+        summary: Plywood with specified temperate hardwood outer ply (oak, ash, beech, birch, maple, poplar, etc.)
+      "441234":
+        summary: Other non-coniferous plywood
+      "441239":
+        summary: Coniferous (softwood) veneer plywood
+      "441241":
+        summary: Laminated veneer lumber (LVL) with tropical wood outer ply
+      "441242":
+        summary: Laminated veneer lumber (LVL) with non-coniferous outer ply
+      "441249":
+        summary: Laminated veneer lumber (LVL) with coniferous outer plies
+      "441251":
+        summary: Blockboard / laminboard / battenboard with tropical wood outer ply
+      "441252":
+        summary: Blockboard / laminboard / battenboard with non-coniferous outer ply
+      "441259":
+        summary: Blockboard / laminboard / battenboard with coniferous outer plies
+      "441291":
+        summary: Other multi-layer boards with tropical wood outer ply
+      "441292":
+        summary: Other multi-layer boards with non-coniferous outer ply
+      "441299":
+        summary: Other multi-layer boards with coniferous outer plies
+
+  densified_wood:
+    label: Densified / Fortified Wood
+    codes:
+      "441300":
+        summary: Densified / fortified wood
+
+  packaging_barrels_tools:
+    label: Frames, Pallets, Barrels & Tool Handles
+    codes:
+      "441410":
+        summary: Tropical wooden picture and photo frames
+      "441490":
+        summary: Other wooden frames (including radiata pine)
+      "441510":
+        summary: Wooden crates, cases, cable drums, and packaging containers
+      "441520":
+        summary: Wooden pallets, box pallets, and loading boards
+      "441600":
+        summary: Wooden casks, barrels, vats, tubs, and parts
+      "441700":
+        summary: Wooden tools, tool bodies, tool handles, broom/brush handles
+
+  builders_joinery_engineered:
+    label: Builders Joinery, Doors, Windows, Flooring & Structural Engineered Wood
+    codes:
+      "441811":
+        summary: Tropical wood windows, French-windows, and frames
+      "441819":
+        summary: Other wood windows, French-windows, and frames
+      "441821":
+        summary: Tropical wood doors, frames, and thresholds
+      "441829":
+        summary: Other wood doors, frames, and thresholds
+      "441830":
+        summary: Wooden posts and beams (other than 4418.81–4418.89)
+      "441840":
+        summary: Wooden shuttering / formwork for concrete construction
+      "441850":
+        summary: Wooden shingles and shakes
+      "441873":
+        summary: Assembled bamboo flooring panels
+      "441874":
+        summary: Assembled mosaic wood flooring panels
+      "441875":
+        summary: Assembled multi-layer wood flooring panels
+      "441879":
+        summary: Other assembled wood flooring panels
+      "441881":
+        summary: Glue-laminated timber (Glulam)
+      "441882":
+        summary: Cross-laminated timber (CLT)
+      "441883":
+        summary: Wooden / bamboo I-beams
+      "441889":
+        summary: Other engineered structural timber products
+      "441891":
+        summary: Other bamboo builders' joinery and carpentry
+      "441892":
+        summary: Cellular / honeycomb wood panels
+      "441899":
+        summary: Other builders' joinery and carpentry of wood
+
+  tableware_articles:
+    label: Tableware, Ornaments & Other Wood Articles
+    codes:
+      "441911":
+        summary: Bamboo bread boards and chopping boards
+      "441912":
+        summary: Bamboo chopsticks
+      "441919":
+        summary: Other bamboo tableware and kitchenware
+      "441920":
+        summary: Tropical wood tableware and kitchenware
+      "441990":
+        summary: Other wooden tableware, chopsticks, and kitchenware
+      "442011":
+        summary: Tropical wood statuettes, ornaments, and woodcuts
+      "442019":
+        summary: Other wood and bamboo ornaments and carvings
+      "442090":
+        summary: Wood marquetry, inlaid wood, caskets, and small wooden boxes
+      "442110":
+        summary: Wooden clothes hangers
+      "442120":
+        summary: Wooden coffins
+      "442191":
+        summary: Bamboo sticks and other bamboo articles
+      "442199":
+        summary: Other wooden sticks and unlisted articles of wood

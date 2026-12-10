@@ -1,0 +1,123 @@
+# Reusable country groups and shorthand aliases for GTIS6.0 reporting
+
+aliases:
+  ID: INDONESIA
+  MY: MALAYSIA
+  TH: THAILAND
+  VN: VIETNAM
+  UK: UNITED KINGDOM
+  USA: UNITED STATES
+  US: UNITED STATES
+  CZECH: CZECH REPUBLIC
+  CZECHIA: CZECH REPUBLIC
+  BOSNIA: BOSNIA AND HERZEGOVINA
+  "TRINIDA AND TOBAGO": TRINIDAD AND TOBAGO
+  "TRINIDAD & TOBAGO": TRINIDAD AND TOBAGO
+  NZ: NEW ZEALAND
+
+groups:
+  sea:
+    label: Southeast Asia (ID, MY, TH, VN)
+    countries:
+      - INDONESIA
+      - MALAYSIA
+      - THAILAND
+      - VIETNAM
+
+  eu_timber:
+    label: Europe & Canada Timber Origins/Destinations
+    countries:
+      - AUSTRIA
+      - BELGIUM
+      - BOSNIA AND HERZEGOVINA
+      - BULGARIA
+      - CANADA
+      - CROATIA
+      - CZECH REPUBLIC
+      - ESTONIA
+      - FINLAND
+      - FRANCE
+      - GERMANY
+      - HUNGARY
+      - ITALY
+      - LATVIA
+      - LITHUANIA
+      - NETHERLANDS
+      - POLAND
+      - PORTUGAL
+      - ROMANIA
+      - SERBIA
+      - SLOVAKIA
+      - SLOVENIA
+      - SPAIN
+      - SWEDEN
+      - SWITZERLAND
+      - UKRAINE
+      - UNITED KINGDOM
+
+  logs_origins:
+    label: Global Logs Origins (EU + Brazil, NZ, Uruguay, USA)
+    countries:
+      - AUSTRIA
+      - BELGIUM
+      - BOSNIA AND HERZEGOVINA
+      - BRAZIL
+      - BULGARIA
+      - CROATIA
+      - CZECH REPUBLIC
+      - ESTONIA
+      - FINLAND
+      - FRANCE
+      - GERMANY
+      - HUNGARY
+      - ITALY
+      - LATVIA
+      - LITHUANIA
+      - NETHERLANDS
+      - NEW ZEALAND
+      - POLAND
+      - PORTUGAL
+      - ROMANIA
+      - SERBIA
+      - SLOVAKIA
+      - SLOVENIA
+      - SPAIN
+      - SWEDEN
+      - SWITZERLAND
+      - UKRAINE
+      - UNITED KINGDOM
+      - UNITED STATES
+      - URUGUAY
+
+  us_canada:
+    label: North America (Canada & USA)
+    countries:
+      - CANADA
+      - UNITED STATES
+
+  sam_origins:
+    label: South & Central America Timber Origins
+    countries:
+      - ARGENTINA
+      - BRAZIL
+      - COSTA RICA
+      - GUATEMALA
+      - PANAMA
+      - URUGUAY
+
+  americas:
+    label: Americas (North, Central & South America)
+    countries:
+      - ARGENTINA
+      - BELIZE
+      - BRAZIL
+      - CANADA
+      - COLOMBIA
+      - COSTA RICA
+      - GUATEMALA
+      - MEXICO
+      - PANAMA
+      - SURINAME
+      - TRINIDAD AND TOBAGO
+      - UNITED STATES
+      - URUGUAY
