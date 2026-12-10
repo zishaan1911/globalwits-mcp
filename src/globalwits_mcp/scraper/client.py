@@ -16,6 +16,7 @@ from globalwits_mcp.config import LOGIN_COMMAND, GlobalWitsSettings, get_setting
 from globalwits_mcp.reporting.hs8_cache import HS8Cache
 from globalwits_mcp.scraper.auth import CHROME_USER_AGENT, ensure_session, is_login_url
 from globalwits_mcp.scraper.export_parser import parse_export_file, parse_records_from_dicts
+from globalwits_mcp.scraper.popups import PopupGuard
 from globalwits_mcp.scraper.models import (
     CompanyProfile,
     PartnerSummary,
@@ -110,6 +111,8 @@ class GlobalWitsClient:
                 )
                 page = await context.new_page()
                 page.set_default_timeout(self.settings.timeout_ms)
+                # Portal notices and promos would cover the buttons below; close them as they appear.
+                guard = await PopupGuard(page, context, _emit).start()
 
                 chunk_rows: list[dict[str, Any]] = []
                 last_page_count = 10
@@ -162,6 +165,7 @@ class GlobalWitsClient:
                         f"`{LOGIN_COMMAND}` to complete it manually."
                     )
                 await page.wait_for_timeout(1200)
+                await guard.dismiss()
 
                 if is_login_url(page.url) or await page.locator("input[type='password']").count() > 0:
                     raise SessionExpiredError(
@@ -182,6 +186,7 @@ class GlobalWitsClient:
                     batch_tag = f"Batch {chunk_idx + 1}/{len(hs_chunks)}"
                     _emit(f"{batch_tag}: entering filters ({len(hs_batch)} HS codes)...")
 
+                    await guard.dismiss()
                     # Ensure Condition Setting drawer is open
                     hs_box = await page.locator("input.el-select__input").nth(CONDITION_SELECT_INDEX["hs_code"]).bounding_box()
                     if not hs_box or hs_box["x"] < 0:
@@ -216,7 +221,7 @@ class GlobalWitsClient:
                                 f"{batch_tag}: GTIS6.0 unlock required (code=50020) — "
                                 "please complete the unlock manually in the visible Chromium window..."
                             )
-                            unlocked = await self._wait_for_manual_unlock(page, context, state_path)
+                            unlocked = await self._wait_for_manual_unlock(page, context, state_path, guard)
                             if unlocked:
                                 api_error = None
                                 api_error_code = None
@@ -282,7 +287,8 @@ class GlobalWitsClient:
 
                     if can_native_export:
                         _emit(f"{batch_tag}: downloading native GTIS6.0 Export ({total_available or len(chunk_rows)} rows)...")
-                        exported_recs = await self._trigger_native_export(page)
+                        await guard.dismiss()
+                        exported_recs = await self._trigger_native_export(page, guard)
 
                     if exported_recs is not None and len(exported_recs) > 0:
                         batch_records = exported_recs
@@ -320,7 +326,7 @@ class GlobalWitsClient:
                                         f"{batch_tag}: GTIS6.0 unlock required (code=50020) — "
                                         "please complete the unlock manually in the visible Chromium window..."
                                     )
-                                    unlocked = await self._wait_for_manual_unlock(page, context, state_path)
+                                    unlocked = await self._wait_for_manual_unlock(page, context, state_path, guard)
                                     if unlocked:
                                         api_error = None
                                         api_error_code = None
@@ -356,9 +362,14 @@ class GlobalWitsClient:
         page: Page,
         context,
         state_path: Path,
+        guard: PopupGuard | None = None,
         timeout_s: int = 180,
     ) -> bool:
         """Pause in headed mode so the user can manually complete GTIS6.0's unlock prompt in Chromium."""
+        if guard is not None:
+            # The unlock prompt is a dialog the user must use: keep the popup guard off meanwhile.
+            async with guard.paused():
+                return await self._wait_for_manual_unlock(page, context, state_path, None, timeout_s)
         # Give the unlock modal a moment to appear
         await page.wait_for_timeout(1500)
         saw_modal = False
@@ -386,8 +397,12 @@ class GlobalWitsClient:
             await page.wait_for_timeout(1000)
         return False
 
-    async def _trigger_native_export(self, page: Page) -> list[ShipmentRecord] | None:
+    async def _trigger_native_export(self, page: Page, guard: PopupGuard | None = None) -> list[ShipmentRecord] | None:
         """Click GTIS6.0 Export -> Export -> OK to download the full result set in 1 request."""
+        if guard is not None:
+            # The Export confirmation is a message box the scraper answers itself.
+            async with guard.paused():
+                return await self._trigger_native_export(page, None)
         try:
             await page.wait_for_timeout(600)
             exp_btn = page.locator("button:has-text('Export')").first
