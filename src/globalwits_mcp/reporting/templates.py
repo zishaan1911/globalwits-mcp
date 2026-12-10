@@ -20,6 +20,9 @@ DateWindow = Literal[
     "last_6_months",
     "last_12_months",
     "ytd",
+    "previous_month",
+    "previous_quarter",
+    "previous_year",
     "custom",
 ]
 
@@ -107,6 +110,16 @@ def resolve_date_window(window: DateWindow, today: date | None = None) -> tuple[
         return ref - timedelta(days=365), ref
     if window == "ytd":
         return date(ref.year, 1, 1), ref
+    # Whole calendar periods before today: what a monthly / quarterly / yearly scheduled report covers.
+    if window == "previous_month":
+        end = date(ref.year, ref.month, 1) - timedelta(days=1)
+        return date(end.year, end.month, 1), end
+    if window == "previous_quarter":
+        q_start_month = 3 * ((ref.month - 1) // 3) + 1
+        end = date(ref.year, q_start_month, 1) - timedelta(days=1)
+        return date(end.year, 3 * ((end.month - 1) // 3) + 1, 1), end
+    if window == "previous_year":
+        return date(ref.year - 1, 1, 1), date(ref.year - 1, 12, 31)
     return None, None
 
 
