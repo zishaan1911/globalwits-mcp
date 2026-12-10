@@ -5,13 +5,19 @@ minutes. Tools therefore start a job, return its id at once, and callers poll `s
 
 All portal-touching jobs share one lock, so two runs never drive the GlobalWits session at the
 same time (parallel browsers on one account are the quickest way to trip code=50020 rate limits).
+The lock also holds across processes (the MCP server in Antigravity and the web/scheduler service),
+through an OS file lock on .state/portal.lock.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+import contextlib
 from datetime import datetime, timezone
+import os
+from pathlib import Path
+import sys
 from typing import Any
 import uuid
 
@@ -37,6 +43,61 @@ def _portal_lock() -> asyncio.Lock:
     if _PORTAL_LOCK is None:
         _PORTAL_LOCK = asyncio.Lock()
     return _PORTAL_LOCK
+
+
+def _try_lock_file(fd: int) -> bool:
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+def _unlock_file(fd: int) -> None:
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
+
+
+@contextlib.asynccontextmanager
+async def portal_file_lock(progress: ProgressFn | None = None, poll_s: float = 3.0) -> AsyncIterator[None]:
+    """Hold .state/portal.lock while driving the portal, waiting for another process if needed.
+
+    The OS releases the lock if the holding process dies, so a crash never leaves it stuck.
+    """
+    from globalwits_mcp.config import get_settings
+
+    path: Path = get_settings().state_dir / "portal.lock"
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        if not _try_lock_file(fd):
+            if progress:
+                progress("Waiting for a GlobalWits run in another window or the scheduler to finish...")
+            while not _try_lock_file(fd):
+                await asyncio.sleep(poll_s)
+        try:
+            yield
+        finally:
+            _unlock_file(fd)
+    finally:
+        os.close(fd)
 
 
 def _prune_finished() -> None:
@@ -79,7 +140,7 @@ def start_job(kind: str, label: str, fn: JobFn, *, uses_portal: bool = True) -> 
                 lock = _portal_lock()
                 if lock.locked():
                     progress("Waiting for the previous GlobalWits job to finish...")
-                async with lock:
+                async with lock, portal_file_lock(progress):
                     await _execute()
             else:
                 await _execute()
