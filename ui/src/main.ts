@@ -163,6 +163,9 @@ const DATE_WINDOWS: { id: string; label: string }[] = [
   { id: "last_12_months", label: "Last 12 months" },
   { id: "ytd", label: "Year to date" },
   { id: "last_7_days", label: "Last 7 days" },
+  { id: "previous_month", label: "Previous calendar month" },
+  { id: "previous_quarter", label: "Previous calendar quarter" },
+  { id: "previous_year", label: "Previous calendar year" },
   { id: "custom", label: "Custom range" },
 ];
 
