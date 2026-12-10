@@ -1,0 +1,29 @@
+<!doctype html><html><body>
+<style>
+.el-dialog__wrapper,.el-message-box__wrapper{position:fixed;inset:0;background:rgba(0,0,0,.3)}
+.el-notification{position:fixed;right:10px;top:10px;width:200px;height:60px;background:#fff}
+</style>
+<div id="log"></div>
+<!-- the scraper's own Condition Setting panel: must stay -->
+<div class="el-dialog__wrapper" id="cond" style="position:static;background:none">
+  <div class="el-dialog"><input class="el-select__input"><button class="filter-item el-button--success" id="search" onclick="document.getElementById('log').textContent+='searched;'">OK</button></div>
+</div>
+<!-- an announcement covering the page: must be closed by its X -->
+<div class="el-dialog__wrapper" id="notice" style="z-index:10">
+  <div class="el-dialog"><div class="el-dialog__header">System notice<button class="el-dialog__headerbtn" onclick="document.getElementById('notice').style.display='none'">x</button></div><p>Maintenance tonight</p></div>
+</div>
+<!-- a toast -->
+<div class="el-notification" id="toast">New data available<div class="el-notification__closeBtn" onclick="document.getElementById('toast').style.display='none'">x</div></div>
+<!-- the slider verification: must stay -->
+<div class="verifyDialog" id="verify" style="width:100px;height:100px"><div class="el-dialog__wrapper" style="position:static;width:100px;height:100px">slide to verify</div></div>
+<!-- a confirm: must be cancelled, never accepted -->
+<div class="el-message-box__wrapper" id="mbox" style="z-index:20;display:none">
+  <div class="el-message-box"><p>Use 1 export credit?</p>
+  <button onclick="document.getElementById('log').textContent+='CANCEL;';document.getElementById('mbox').style.display='none'">Cancel</button>
+  <button class="el-button--primary" onclick="document.getElementById('log').textContent+='ACCEPTED;';document.getElementById('mbox').style.display='none'">OK</button></div>
+</div>
+<!-- things the portal might do on its own -->
+<button id="open-tab" onclick="window.open('about:blank#promo')">promo</button>
+<button id="alert" onclick="alert('Session will expire soon');document.getElementById('log').textContent+='after-alert;'">alert</button>
+<script>setTimeout(()=>{document.getElementById('mbox').style.display='block'},50)</script>
+</body></html>
