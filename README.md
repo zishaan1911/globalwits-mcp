@@ -107,6 +107,70 @@ Antigravity's own model:
 An API key (`GEMINI_API_KEY` / `OPENAI_API_KEY` in `.env`) is only an optional fallback, for
 unattended runs where no agent is involved.
 
+## Scheduled email reports and web access
+
+`globalwits-web` is a small service that runs your report templates on a schedule (daily, weekly,
+monthly, quarterly or yearly) and emails the workbooks through Gmail. It also serves a simple,
+password-protected web page for running reports, downloading them and managing schedules from any
+device, including your phone. Run all commands from the project folder (`.venv/bin/...` on Linux and macOS).
+
+**1. Set up Gmail.** Turn on 2-Step Verification for the sending Gmail account, create an
+[app password](https://myaccount.google.com/apppasswords), and add both to `.env`:
+
+```
+GLOBALWITS_SMTP_USER=reports@yourcompany.com
+GLOBALWITS_SMTP_PASSWORD=abcd efgh ijkl mnop
+```
+
+Check it with `.\.venv\Scripts\globalwits-web test-email`.
+
+**2. Choose the web password** (at least 20 characters; `--generate` makes a strong random one):
+
+```powershell
+.\.venv\Scripts\globalwits-web set-password --generate
+```
+
+**3. Start the service, and have it start at every login:**
+
+```powershell
+.\.venv\Scripts\globalwits-web autostart on
+```
+
+This uses Task Scheduler on Windows, a systemd user service on Linux, and launchd on macOS. To run it
+in a terminal instead, use `globalwits-web serve`. Then open http://127.0.0.1:8765 on this computer.
+Schedules only run while the service runs. A run missed while the computer was off happens once
+when the service is back.
+
+**4. Reach it from other devices with Tailscale Funnel.** Install [Tailscale](https://tailscale.com/download)
+on this computer and sign in. In the Tailscale admin console, turn on HTTPS certificates and allow
+Funnel for this device ([guide](https://tailscale.com/kb/1223/funnel)). Then run:
+
+```powershell
+.\.venv\Scripts\globalwits-web funnel on
+```
+
+It prints an address like `https://your-pc.your-tailnet.ts.net`. Open it on any device and log in
+with the web password. Put the address in `.env` as `GLOBALWITS_PUBLIC_URL` so the emails link to it.
+`globalwits-web funnel off` takes it offline again.
+
+**How schedules work**
+- A schedule picks a report template, how often it runs, the time (the server's local time) and who gets it.
+- By default each run covers the period that just ended: the previous calendar month for monthly runs,
+  the previous quarter for quarterly runs (they run in January, April, July and October), and so on.
+  You can pick another period, or keep the template's own.
+- Workbooks over 20 MB are linked instead of attached (`GLOBALWITS_MAX_ATTACHMENT_MB`).
+- If a run fails, for example because GlobalWits wants its verification slider, an email goes to the
+  sending address instead of the recipients. Sign in again from Antigravity, then use **Run & send now**.
+- Scheduled runs have no Antigravity agent, so the written AI brief is only included when an API key is
+  set in `.env`. The computed insights are always included.
+- The service and Antigravity take turns with GlobalWits: a run waits while the other one is using it.
+
+**Security:** the web app listens on 127.0.0.1 only; Funnel adds HTTPS. The password is stored as a
+scrypt hash in `.state/web_auth.json`. Failed logins are rate limited (5 per 15 minutes per client).
+Running `set-password` again signs everyone out.
+
+## Maintenance
+
 ### Rebuilding the Report Studio UI
 After editing `ui/src/*`, rebuild the bundled panel, then restart the MCP server in Antigravity:
 
