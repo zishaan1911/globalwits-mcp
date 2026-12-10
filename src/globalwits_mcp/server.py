@@ -17,7 +17,7 @@ from openpyxl import load_workbook
 import yaml
 
 from globalwits_mcp import jobs
-from globalwits_mcp.config import GlobalWitsSettings, get_settings
+from globalwits_mcp.config import LOGIN_COMMAND, GlobalWitsSettings, get_settings
 from globalwits_mcp.credentials import (
     clear_credentials,
     configured_username,
@@ -526,7 +526,7 @@ def _session_expired_payload(exc: SessionExpiredError) -> dict[str, Any]:
         "ok": False,
         "error_code": "SESSION_EXPIRED",
         "message": str(exc),
-        "action_required": "Run `.\\.venv\\Scripts\\python -m globalwits_mcp.scraper.auth login` in the workspace terminal and sign in manually.",
+        "action_required": f"Run `{LOGIN_COMMAND}` in the workspace terminal and sign in manually.",
     }
 
 
@@ -1035,7 +1035,7 @@ async def _run_generate_report_impl(
                 "ok": False,
                 "error_code": "RATE_LIMITED_UNLOCK_REQUIRED",
                 "message": str(exc),
-                "action_required": "Run `.\\.venv\\Scripts\\python -m globalwits_mcp.scraper.auth login` to complete the GTIS6.0 unlock challenge manually, then retry.",
+                "action_required": f"Run `{LOGIN_COMMAND}` to complete the GTIS6.0 unlock challenge manually, then retry.",
             }
         if do_classify and recs:
             if progress_cb:

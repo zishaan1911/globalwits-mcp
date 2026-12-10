@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -15,6 +16,13 @@ def _default_root() -> Path:
 
 
 ENV_FILE = _default_root() / ".env"
+
+# The command that signs in manually, as typed in a terminal opened in the project folder.
+LOGIN_COMMAND = (
+    ".\\.venv\\Scripts\\python -m globalwits_mcp.scraper.auth login"
+    if sys.platform == "win32"
+    else ".venv/bin/python -m globalwits_mcp.scraper.auth login"
+)
 
 # Make keys in the project's .env (GEMINI_API_KEY, OPENAI_API_KEY, ...) visible to os.getenv as well,
 # whatever directory the MCP host launches the server from. Real environment variables win.

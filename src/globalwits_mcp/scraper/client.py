@@ -12,7 +12,7 @@ from typing import Any
 
 from playwright.async_api import Page, async_playwright
 
-from globalwits_mcp.config import GlobalWitsSettings, get_settings
+from globalwits_mcp.config import LOGIN_COMMAND, GlobalWitsSettings, get_settings
 from globalwits_mcp.reporting.hs8_cache import HS8Cache
 from globalwits_mcp.scraper.auth import CHROME_USER_AGENT, ensure_session, is_login_url
 from globalwits_mcp.scraper.export_parser import parse_export_file, parse_records_from_dicts
@@ -154,19 +154,19 @@ class GlobalWitsClient:
                     if is_login_url(page.url) or await page.locator("input[type='password']").count() > 0:
                         raise SessionExpiredError(
                             "GlobalWits session expired (redirected to login). "
-                            "Run `.\\.venv\\Scripts\\python -m globalwits_mcp.scraper.auth login` to re-authenticate."
+                            f"Run `{LOGIN_COMMAND}` to re-authenticate."
                         )
                     raise RuntimeError(
                         f"GTIS6.0 Trade Search did not finish loading (url={page.url!r}, title={await page.title()!r}). "
                         "If GTIS6.0 is showing an unlock/verification prompt, run "
-                        "`.\\.venv\\Scripts\\python -m globalwits_mcp.scraper.auth login` to complete it manually."
+                        f"`{LOGIN_COMMAND}` to complete it manually."
                     )
                 await page.wait_for_timeout(1200)
 
                 if is_login_url(page.url) or await page.locator("input[type='password']").count() > 0:
                     raise SessionExpiredError(
                         "GlobalWits session expired (redirected to login). "
-                        "Run `.\\.venv\\Scripts\\python -m globalwits_mcp.scraper.auth login` to re-authenticate."
+                        f"Run `{LOGIN_COMMAND}` to re-authenticate."
                     )
 
                 for chunk_idx, hs_batch in enumerate(hs_chunks):
@@ -227,7 +227,7 @@ class GlobalWitsClient:
                             if api_error_code == 50020:
                                 raise RateLimitedError(
                                     f"{api_error}. Please unlock manually in a visible browser "
-                                    "(run `.\\.venv\\Scripts\\python -m globalwits_mcp.scraper.auth login`), "
+                                    f"(run `{LOGIN_COMMAND}`), "
                                     "complete the GTIS6.0 unlock prompt, and retry."
                                 )
                             raise RuntimeError(api_error)
@@ -328,7 +328,7 @@ class GlobalWitsClient:
                                 if api_error_code == 50020:
                                     raise RateLimitedError(
                                         f"{api_error}. Please unlock manually in a visible browser "
-                                        "(run `.\\.venv\\Scripts\\python -m globalwits_mcp.scraper.auth login`), "
+                                        f"(run `{LOGIN_COMMAND}`), "
                                         "complete the GTIS6.0 unlock prompt, and retry."
                                     )
                                 raise RuntimeError(api_error)
