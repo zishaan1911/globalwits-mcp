@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+import json
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -161,6 +162,46 @@ def test_credentials_prefer_env_then_credential_store(monkeypatch) -> None:
     monkeypatch.delenv("GLOBALWITS_PASSWORD")
     assert credentials.clear_credentials() is True
     assert credentials.get_credentials() is None
+
+
+class _LockedKeyring:
+    """A keyring stuck on an unlock prompt nobody answers (seen on Linux with a locked login keyring)."""
+
+    def __init__(self) -> None:
+        import threading
+
+        self.release = threading.Event()
+
+    def get_password(self, service, user):
+        self.release.wait(10)
+        return None
+
+    set_password = delete_password = lambda self, *a: self.release.wait(10)
+
+
+@pytest.mark.asyncio
+async def test_locked_keyring_times_out_with_help(monkeypatch) -> None:
+    import time
+
+    from globalwits_mcp import credentials
+    from globalwits_mcp.server import globalwits_app_save_credentials
+
+    locked = _LockedKeyring()
+    monkeypatch.setattr(credentials, "_keyring", lambda: locked)
+    monkeypatch.setattr(credentials, "READ_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(credentials, "SAVE_TIMEOUT_S", 0.3)
+    monkeypatch.delenv("GLOBALWITS_USERNAME", raising=False)
+    monkeypatch.delenv("GLOBALWITS_PASSWORD", raising=False)
+    try:
+        started = time.monotonic()
+        assert credentials.get_credentials() is None
+        res = await globalwits_app_save_credentials("trader1", "s3cret", sign_in_now=False)
+        assert time.monotonic() - started < 3
+        assert res["ok"] is False and res["error_code"] == "CREDENTIAL_STORE_FAILED"
+        assert "keyring" in res["message"] and "GLOBALWITS_USERNAME" in res["message"]
+        assert "s3cret" not in json.dumps(res)
+    finally:
+        locked.release.set()
 
 
 @pytest.mark.asyncio
