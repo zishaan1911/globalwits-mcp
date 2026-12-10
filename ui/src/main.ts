@@ -842,7 +842,7 @@ async function saveCredentials(): Promise<void> {
     }
     state.signIn = res.sign_in as SignInInfo;
     state.settingsOpen = false;
-    setBanner("ok", "Login saved to the Windows Credential Manager. Signing in...", false);
+    setBanner("ok", "Login saved to your system credential store. Signing in...", false);
     if (res.job && (res.job as JobInfo).job_id) void watchJob(res.job as JobInfo);
   } finally {
     state.savingCreds = false;
@@ -1078,7 +1078,7 @@ function renderSettings(): string {
     ? "Automatic sign-in is off. Save your GlobalWits login below to turn it on."
     : si.source === "env"
       ? `Using the login from the project's .env file (${esc(si.username || "")}). Edit .env to change it.`
-      : `Saved login: <strong>${esc(si.username || "")}</strong> in the Windows Credential Manager.`;
+      : `Saved login: <strong>${esc(si.username || "")}</strong> in your system credential store.`;
   return `
     <section class="card settings-card">
       <div class="card-head">
