@@ -1,0 +1,208 @@
+"""AI/LLM timber species classifier with persistent local cache and HS/keyword fallback."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+from globalwits_mcp.reporting.llm import llm_json, llm_provider
+from globalwits_mcp.scraper.models import ShipmentRecord
+
+# Baseline HS 6-digit -> species fallback when no LLM API key is configured
+HS_SPECIES_FALLBACK: dict[str, str] = {
+    "440122": "Eucalyptus",
+    "440321": "Pine",
+    "440324": "Spruce / Fir",
+    "440325": "Larch / Douglas Fir",
+    "440326": "Larch / Douglas Fir",
+    "440341": "Red Meranti",
+    "440342": "Teak",
+    "440349": "Tropical Hardwood",
+    "440391": "Oak",
+    "440393": "Beech",
+    "440394": "Beech",
+    "440395": "Birch",
+    "440397": "Poplar",
+    "440398": "Eucalyptus",
+    "440711": "Pine",
+    "440712": "Spruce / Fir",
+    "440713": "SPF (Spruce-Pine-Fir)",
+    "440714": "Hemlock / Fir",
+    "440719": "Douglas Fir / Softwood",
+    "440721": "Mahogany",
+    "440722": "Balsa / Virola",
+    "440723": "Teak",
+    "440725": "Red Meranti",
+    "440726": "White Meranti",
+    "440727": "Sapele",
+    "440728": "Iroko",
+    "440791": "Oak",
+    "440792": "Beech",
+    "440793": "Maple",
+    "440794": "Cherry",
+    "440795": "Ash",
+    "440796": "Birch",
+    "440797": "Poplar",
+    "440810": "Softwood Veneer",
+    "440831": "Red Meranti",
+}
+
+# Ordered species keyword regexes for deterministic fallback when LLM is unavailable
+KEYWORD_SPECIES: list[tuple[str, str]] = [
+    (r"\b(?:white\s+oak|red\s+oak|european\s+oak|quercus|oak)\b", "Oak"),
+    (r"\b(?:fagus|beech)\b", "Beech"),
+    (r"\b(?:fraxinus|ash)\b", "Ash"),
+    (r"\b(?:radiata\s+pine|scots\s+pine|sylvestris|pinus|pine)\b", "Pine"),
+    (r"\b(?:douglas\s+fir|pseudotsuga)\b", "Douglas Fir"),
+    (r"\b(?:spruce|picea|fir|abies|spf)\b", "Spruce / Fir"),
+    (r"\b(?:larch|larix)\b", "Larch"),
+    (r"\b(?:birch|betula)\b", "Birch"),
+    (r"\b(?:maple|acer)\b", "Maple"),
+    (r"\b(?:cherry|prunus)\b", "Cherry"),
+    (r"\b(?:walnut|juglans)\b", "Walnut"),
+    (r"\b(?:poplar|tulipwood|liriodendron|populus)\b", "Poplar"),
+    (r"\b(?:alder|alnus)\b", "Alder"),
+    (r"\b(?:hickory|pecan|carya)\b", "Hickory"),
+    (r"\b(?:teak|tectona)\b", "Teak"),
+    (r"\b(?:meranti|shorea)\b", "Meranti"),
+    (r"\b(?:merbau|intsia)\b", "Merbau"),
+    (r"\b(?:sapele|entandrophragma)\b", "Sapele"),
+    (r"\b(?:iroko|milicia)\b", "Iroko"),
+    (r"\b(?:okoume|aucoumea)\b", "Okoume"),
+    (r"\b(?:mahogany|khaya|swietenia)\b", "Mahogany"),
+    (r"\b(?:eucalyptus)\b", "Eucalyptus"),
+    (r"\b(?:acacia)\b", "Acacia"),
+    (r"\b(?:rubberwood|hevea)\b", "Rubberwood"),
+    (r"\b(?:paulownia)\b", "Paulownia"),
+    (r"\b(?:rosewood|dalbergia)\b", "Rosewood"),
+    (r"\b(?:bamboo)\b", "Bamboo"),
+    (r"\b(?:hemlock|tsuga)\b", "Hemlock"),
+    (r"\b(?:cedar|thuja|cedrus)\b", "Cedar"),
+    (r"\b(?:cypress)\b", "Cypress"),
+]
+
+LLM_SYSTEM_PROMPT = (
+    "You are a timber trade specialist classifying customs shipment descriptions into concise, "
+    "standardized wood species names (e.g., 'Oak', 'White Oak', 'Red Oak', 'Beech', 'Ash', 'Walnut', "
+    "'Maple', 'Cherry', 'Birch', 'Poplar', 'Pine', 'Radiata Pine', 'Spruce / Fir', 'Douglas Fir', "
+    "'Larch', 'Teak', 'Meranti', 'Sapele', 'Iroko', 'Mahogany', 'Eucalyptus', 'Acacia', 'Rubberwood', "
+    "'Bamboo'). If no specific species can be inferred from the description or HS code, return "
+    "'Unspecified Timber'. Respond ONLY with a valid JSON object mapping each string index to its species name."
+)
+
+
+def _cache_key(hs_code: str, product_desc: str) -> str:
+    hs6 = "".join(ch for ch in (hs_code or "") if ch.isdigit())[:6]
+    desc = " ".join((product_desc or "").strip().lower().split())[:200]
+    return f"{hs6}|{desc}"
+
+
+def load_species_cache(cache_path: Path) -> dict[str, str]:
+    if not cache_path.exists():
+        return {}
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+        return {str(k): str(v) for k, v in data.items()}
+    except Exception:
+        return {}
+
+
+def save_species_cache(cache_path: Path, cache: dict[str, str]) -> None:
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(json.dumps(cache, indent=2, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+
+
+def fallback_classify_species(hs_code: str, product_desc: str) -> str:
+    """Deterministic keyword + HS 6-digit fallback classifier."""
+    text = (product_desc or "").lower()
+    for pattern, species in KEYWORD_SPECIES:
+        if re.search(pattern, text, flags=re.IGNORECASE):
+            return species
+    hs6 = "".join(ch for ch in (hs_code or "") if ch.isdigit())[:6]
+    if hs6 in HS_SPECIES_FALLBACK:
+        return HS_SPECIES_FALLBACK[hs6]
+    return "Unspecified Timber"
+
+
+async def _classify_batch(items: dict[str, dict[str, str]]) -> dict[str, str]:
+    parsed = await llm_json(LLM_SYSTEM_PROMPT, "Items to classify:\n" + json.dumps(items, ensure_ascii=False), timeout_s=45.0)
+    return {str(k): str(v).strip() for k, v in parsed.items()}
+
+
+async def classify_records_species(
+    records: list[ShipmentRecord],
+    cache_path: Path | None = None,
+    overrides: dict[str, str] | None = None,
+    use_llm: bool = True,
+    batch_size: int = 40,
+) -> dict[str, Any]:
+    """Populate `record.species` on every ShipmentRecord using cache + LLM (or fallback).
+
+    Returns classification metadata (total_unique, cached_hits, llm_classified, fallback_classified, provider).
+    """
+    cache = load_species_cache(cache_path) if cache_path else {}
+    if overrides:
+        for k, v in overrides.items():
+            cache[k] = v
+
+    unique_pairs: dict[str, tuple[str, str]] = {}
+    for rec in records:
+        if rec.species:
+            continue
+        key = _cache_key(rec.hs_code, rec.product_desc)
+        if key not in unique_pairs:
+            unique_pairs[key] = (rec.hs_code, rec.product_desc)
+
+    uncached_keys = [k for k in unique_pairs if k not in cache]
+    cached_hits = len(unique_pairs) - len(uncached_keys)
+    llm_classified = 0
+    fallback_classified = 0
+    provider = "cache_only"
+
+    llm = llm_provider()
+
+    if uncached_keys and use_llm and llm:
+        provider = llm
+        for i in range(0, len(uncached_keys), batch_size):
+            batch_keys = uncached_keys[i : i + batch_size]
+            batch_payload = {
+                str(idx): {"hs_code": unique_pairs[k][0], "product_desc": unique_pairs[k][1]}
+                for idx, k in enumerate(batch_keys)
+            }
+            try:
+                results = await _classify_batch(batch_payload)
+                for idx, k in enumerate(batch_keys):
+                    species = results.get(str(idx))
+                    if species:
+                        cache[k] = species
+                        llm_classified += 1
+            except Exception:
+                # Gracefully fall back for this batch so report generation never crashes
+                pass
+
+    # Fill any remaining uncached entries with deterministic HS + keyword fallback
+    for k in uncached_keys:
+        if k not in cache:
+            hs_code, desc = unique_pairs[k]
+            cache[k] = fallback_classify_species(hs_code, desc)
+            fallback_classified += 1
+            if provider == "cache_only":
+                provider = "hs_keyword_fallback"
+
+    if cache_path and (llm_classified > 0 or overrides):
+        save_species_cache(cache_path, cache)
+
+    for rec in records:
+        if not rec.species:
+            rec.species = cache[_cache_key(rec.hs_code, rec.product_desc)]
+
+    return {
+        "total_unique": len(unique_pairs),
+        "cached_hits": cached_hits,
+        "llm_classified": llm_classified,
+        "fallback_classified": fallback_classified,
+        "provider": provider,
+    }
