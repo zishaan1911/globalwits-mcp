@@ -107,6 +107,13 @@ Antigravity's own model:
 An API key (`GEMINI_API_KEY` / `OPENAI_API_KEY` in `.env`) is only an optional fallback, for
 unattended runs where no agent is involved.
 
+### GlobalWits popups during a run
+Notices, announcements and promo windows that GlobalWits shows on top of Trade Search are closed
+automatically, so they no longer stall a report. Confirmations are cancelled rather than accepted,
+and verification, slider and unlock prompts are never touched: those are still yours to finish. Each
+closed popup is listed in the job's progress, and a screenshot is kept in `.state/popups/` (the last
+30). If a popup still gets in the way, send one of those screenshots so it can be handled too.
+
 ## Scheduled email reports and web access
 
 `globalwits-web` is a small service that runs your report templates on a schedule (daily, weekly,
