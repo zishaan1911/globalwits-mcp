@@ -12,8 +12,8 @@ ui/node_modules/
 
 # Secrets, auth state & local outputs
 .env
-.state/
-downloads/
-reports/
+/.state/
+/downloads/
+/reports/
 *.xlsx
 *.csv
