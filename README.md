@@ -36,7 +36,14 @@ system libraries Chromium needs, which asks for your `sudo` password. From a clo
 
 Notes for Linux:
 - **Saved login** ("Sign-in settings" in the Report Studio) uses the system keyring (GNOME Keyring or
-  KWallet). Without one, for example on a server, put `GLOBALWITS_USERNAME` / `GLOBALWITS_PASSWORD` in `.env`.
+  KWallet). If the keyring is locked, Ubuntu shows its own prompt asking only for a password: enter your
+  computer login password there (not your GlobalWits one), then click Save again.
+- **Or use `.env` instead of the keyring**, for example on a server. `.env` is a hidden file in the
+  project folder (`ls -a`, or Ctrl+H in Files). Create it if it isn't there, then restart Antigravity:
+  ```bash
+  cd ~/globalwits-mcp && cp -n .env.example .env && chmod 600 .env
+  # edit .env: uncomment and fill in GLOBALWITS_USERNAME= and GLOBALWITS_PASSWORD=
+  ```
 - **Verification slider:** when GlobalWits asks for it, a visible browser window opens for you to finish,
   so that step needs a desktop session.
 - Commands in this README are written for Windows: use `.venv/bin/python` instead of `.\.venv\Scripts\python`.
