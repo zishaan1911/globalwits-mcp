@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>GlobalWits Reports</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <main id="login" class="login" hidden>
+    <form id="login-form" class="card login-card">
+      <h1>GlobalWits Reports</h1>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required autofocus>
+      <button type="submit" class="primary">Log in</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </form>
+  </main>
+
+  <div id="app" hidden>
+    <header class="top">
+      <h1>GlobalWits Reports</h1>
+      <nav>
+        <button data-tab="reports" class="tab active">Reports</button>
+        <button data-tab="schedules" class="tab">Schedules</button>
+        <button data-tab="activity" class="tab">Activity</button>
+      </nav>
+      <button id="logout" class="link">Log out</button>
+    </header>
+
+    <p id="banner" class="banner" role="status" hidden></p>
+
+    <section id="tab-reports" class="tab-panel">
+      <form id="run-form" class="card">
+        <h2>Run a report</h2>
+        <label for="run-template">Report</label>
+        <select id="run-template" required></select>
+        <label for="run-window">Period</label>
+        <select id="run-window"></select>
+        <label for="run-email">Email to <span class="muted">(optional)</span></label>
+        <input id="run-email" type="text" inputmode="email" placeholder="name@company.com, other@company.com">
+        <button type="submit" class="primary">Run now</button>
+        <div id="run-progress" class="progress" hidden></div>
+      </form>
+
+      <div class="card">
+        <h2>Recent reports</h2>
+        <ul id="reports" class="list"></ul>
+      </div>
+    </section>
+
+    <section id="tab-schedules" class="tab-panel" hidden>
+      <div class="row-between">
+        <h2>Scheduled emails</h2>
+        <button id="new-schedule" class="primary">New schedule</button>
+      </div>
+      <p id="email-warning" class="banner warn" hidden></p>
+      <form id="schedule-form" class="card" hidden>
+        <h2 id="schedule-form-title">New schedule</h2>
+        <label for="s-name">Name</label>
+        <input id="s-name" required maxlength="120" placeholder="Monthly sawn timber to SEA">
+        <label for="s-template">Report</label>
+        <select id="s-template" required></select>
+        <label>How often</label>
+        <div id="s-frequency" class="segmented"></div>
+        <div class="grid2">
+          <div id="s-weekday-wrap">
+            <label for="s-weekday">Day</label>
+            <select id="s-weekday"></select>
+          </div>
+          <div id="s-month-wrap">
+            <label for="s-month">Month</label>
+            <select id="s-month"></select>
+          </div>
+          <div id="s-day-wrap">
+            <label for="s-day">Day of month</label>
+            <select id="s-day"></select>
+          </div>
+          <div>
+            <label for="s-time">Time</label>
+            <input id="s-time" type="time" value="07:00" required>
+          </div>
+        </div>
+        <label for="s-window">Period covered</label>
+        <select id="s-window"></select>
+        <label for="s-recipients">Send to</label>
+        <textarea id="s-recipients" rows="2" required placeholder="name@company.com, other@company.com"></textarea>
+        <label class="check"><input id="s-enabled" type="checkbox" checked> Active</label>
+        <div class="row">
+          <button type="submit" class="primary">Save</button>
+          <button type="button" id="s-cancel">Cancel</button>
+        </div>
+        <p id="schedule-error" class="error" role="alert"></p>
+      </form>
+      <ul id="schedules" class="cards"></ul>
+    </section>
+
+    <section id="tab-activity" class="tab-panel" hidden>
+      <div class="card">
+        <h2>Status</h2>
+        <dl class="status">
+          <dt>GlobalWits sign-in</dt><dd id="st-portal"></dd>
+          <dt>Email</dt><dd id="st-email"></dd>
+          <dt>Server time</dt><dd id="st-time"></dd>
+        </dl>
+        <div class="row">
+          <button id="portal-sign-in">Sign in to GlobalWits now</button>
+          <button id="test-email">Send test email</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Recent runs</h2>
+        <ul id="jobs" class="list"></ul>
+      </div>
+    </section>
+  </div>
+</body>
+</html>
