@@ -1,0 +1,82 @@
+name: Install and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  install:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Seed an existing Antigravity config (must be kept)
+        shell: bash
+        run: |
+          mkdir -p ~/.gemini/config
+          echo '{"mcpServers":{"other":{"command":"x"}}}' > ~/.gemini/config/mcp_config.json
+
+      - name: Run installer (Linux / macOS)
+        if: runner.os != 'Windows'
+        run: bash install.sh
+
+      - name: Run installer (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+
+      - name: Check Antigravity config and skill
+        shell: bash
+        run: |
+          cat ~/.gemini/config/mcp_config.json
+          python - <<'PY'
+          import json, os, pathlib
+          home = pathlib.Path(os.path.expanduser("~"))
+          cfg = json.loads((home / ".gemini/config/mcp_config.json").read_text(encoding="utf-8"))
+          servers = cfg["mcpServers"]
+          assert "other" in servers, "existing server was dropped"
+          cmd = pathlib.Path(servers["globalwits"]["command"])
+          assert cmd.exists(), f"server command missing: {cmd}"
+          assert (home / ".gemini/config/skills/globalwits-reporting/SKILL.md").exists(), "skill not installed"
+          print("config ok:", cmd)
+          PY
+
+      - name: Run tests
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then PY=.venv/Scripts/python; else PY=.venv/bin/python; fi
+          $PY -m pip install -q -e ".[dev]"
+          $PY -m pytest -q
+
+      - name: Server imports and Chromium launches
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then PY=.venv/Scripts/python; else PY=.venv/bin/python; fi
+          $PY - <<'PY'
+          import asyncio
+          import globalwits_mcp.server  # noqa: F401
+          from globalwits_mcp.config import LOGIN_COMMAND
+          from playwright.async_api import async_playwright
+
+          async def main():
+              async with async_playwright() as p:
+                  browser = await p.chromium.launch()
+                  page = await browser.new_page()
+                  await page.set_content("<title>ok</title>")
+                  assert await page.title() == "ok"
+                  await browser.close()
+
+          asyncio.run(main())
+          print("login command:", LOGIN_COMMAND)
+          print("chromium ok")
+          PY
