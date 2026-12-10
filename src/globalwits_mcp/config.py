@@ -80,6 +80,27 @@ class GlobalWitsSettings(BaseSettings):
         description="Polite delay between portal pagination/batch requests in seconds to avoid GTIS6.0 code=50020 rate limits",
     )
 
+    # --- Email (Gmail SMTP) for scheduled reports ---------------------------------------------
+    smtp_host: str = Field(default="smtp.gmail.com", description="SMTP server")
+    smtp_port: int = Field(default=587, description="SMTP port (587 = STARTTLS, 465 = SSL)")
+    smtp_user: str | None = Field(default=None, description="Gmail address that sends the reports")
+    smtp_password: str | None = Field(
+        default=None, description="Gmail app password (myaccount.google.com/apppasswords), not the account password"
+    )
+    mail_from_name: str = Field(default="GlobalWits Reports", description="Sender name shown in the inbox")
+    max_attachment_mb: float = Field(default=20.0, description="Larger workbooks are linked, not attached")
+
+    # --- Web app & scheduler service ----------------------------------------------------------
+    web_host: str = Field(default="127.0.0.1", description="Address the web app listens on (Funnel proxies to it)")
+    web_port: int = Field(default=8765, description="Port the web app listens on")
+    public_url: str | None = Field(
+        default=None, description="Public https URL of the web app (the Tailscale Funnel URL), used in emails"
+    )
+
+    @property
+    def smtp_configured(self) -> bool:
+        return bool(self.smtp_user and self.smtp_password)
+
     @property
     def trade_search_url(self) -> str:
         return f"{self.base_url.rstrip('/')}/{self.trade_search_path.lstrip('/')}"
