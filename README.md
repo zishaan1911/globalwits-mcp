@@ -2,7 +2,9 @@
 
 Local Python **FastMCP** server, Playwright scraper/exporter, and **openpyxl** Excel report builder for **GlobalWits GTIS6.0** (`https://g4.globalwits.cn/tradesearch/index`).
 
-## Install (Antigravity, Windows)
+## Install (Antigravity)
+
+### Windows
 
 You need [Python 3.11+](https://www.python.org/downloads/) and [Git](https://git-scm.com/download/win).
 Open PowerShell and run:
@@ -21,12 +23,30 @@ To install somewhere else, set `$env:GLOBALWITS_INSTALL_DIR` before running the 
 
 You need your own GlobalWits GTIS6.0 account.
 
+### Linux and macOS
+
+You need Python 3.11+ and Git (on Debian/Ubuntu: `sudo apt install python3 python3-venv git`). Run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zishaan1911/globalwits-mcp/main/install.sh | bash
+```
+
+It does the same as the Windows installer, into `~/globalwits-mcp`. On Linux it also installs the
+system libraries Chromium needs, which asks for your `sudo` password. From a cloned repo, run `bash install.sh`.
+
+Notes for Linux:
+- **Saved login** ("Sign-in settings" in the Report Studio) uses the system keyring (GNOME Keyring or
+  KWallet). Without one, for example on a server, put `GLOBALWITS_USERNAME` / `GLOBALWITS_PASSWORD` in `.env`.
+- **Verification slider:** when GlobalWits asks for it, a visible browser window opens for you to finish,
+  so that step needs a desktop session.
+- Commands in this README are written for Windows: use `.venv/bin/python` instead of `.\.venv\Scripts\python`.
+
 ## Quick Start
 
 ### 1. Sign in
 
 **Automatic (recommended):** open the Report Studio, click **Sign-in settings**, and save your
-GlobalWits login. It is stored in the Windows Credential Manager, and reports sign in again by
+GlobalWits login. It is stored in your system credential store (Windows Credential Manager, macOS Keychain or the Linux keyring), and reports sign in again by
 themselves whenever the session expires. You can use `GLOBALWITS_USERNAME` / `GLOBALWITS_PASSWORD`
 in `.env` instead (see `.env.example`). If GlobalWits asks for its verification slider, a browser
 window opens with the login filled in for you to finish; that step is never automated.
