@@ -156,15 +156,24 @@ template in `output_views`; a template listing exactly the old default set gets 
 Every workbook also gets an **AI Insights** sheet (turn it off per report or template with `ai_insights`).
 It always includes findings computed from the data: momentum, new and lapsed purchasers,
 concentration, single-supplier dependence, price outliers, top lanes and data-quality caveats.
-The written brief (summary, opportunities, risks, actions) needs **no API key**. It uses
-Antigravity's own model:
-1. if Antigravity offers MCP sampling, the server asks Antigravity's model directly while the report runs;
-2. otherwise the report is saved with the brief marked pending, and the Antigravity agent writes it
-   (click **Write AI brief with Antigravity** in the Studio, or ask the agent). It calls
-   `globalwits_get_brief_request` and `globalwits_save_ai_brief`, and the workbook is regenerated with the brief.
+Every AI request (species classification and the written brief: summary, opportunities, risks,
+actions) goes through the **Antigravity CLI** (`agy`) first, signed in with your Antigravity
+account. No API key is needed, and it works in scheduled runs too. Install it and sign in once
+(`agy login`); the server finds it on the PATH or in its default install folder. Settings in `.env`:
+`GLOBALWITS_AGY_PATH` (where it is, if not found), `GLOBALWITS_AGY_MODEL` (a model from `agy models`;
+default is the CLI's own) and `GLOBALWITS_USE_AGY=false` (to skip it).
 
-An API key (`GEMINI_API_KEY` / `OPENAI_API_KEY` in `.env`) is only an optional fallback, for
-unattended runs where no agent is involved.
+The prompts include text from customs records, so `agy` runs headless, where every tool (commands,
+files, browser) is refused, in an empty folder (`.state/agy_workspace`), and is told to answer from
+the prompt alone. Each request takes a few seconds; species batches run three at a time.
+
+If `agy` is missing or fails, the request goes to the next option:
+1. Antigravity's own model through MCP sampling, when the report runs from Antigravity and it offers that;
+2. an API key (`GEMINI_API_KEY` / `OPENAI_API_KEY` in `.env`), if set;
+3. for the brief only: it is marked pending and the Antigravity agent writes it (click **Write AI
+   brief with Antigravity** in the Studio, or ask the agent). It calls `globalwits_get_brief_request`
+   and `globalwits_save_ai_brief`, and the workbook is regenerated with the brief. Species then come
+   from keywords and HS codes.
 
 ### GlobalWits popups during a run
 Notices, announcements and promo windows that GlobalWits shows on top of Trade Search are closed
@@ -230,8 +239,8 @@ with the web password. Put the address in `.env` as `GLOBALWITS_PUBLIC_URL` so t
 - Workbooks over 20 MB are linked instead of attached (`GLOBALWITS_MAX_ATTACHMENT_MB`).
 - If a run fails, for example because GlobalWits wants its verification slider, an email goes to the
   sending address instead of the recipients. Sign in again from Antigravity, then use **Run & send now**.
-- Scheduled runs have no Antigravity agent, so the written AI brief is only included when an API key is
-  set in `.env`. The computed insights are always included.
+- Scheduled runs write the AI brief and classify species with the Antigravity CLI (`agy`), so it must
+  be signed in on this computer. The computed insights are always included.
 - The service and Antigravity take turns with GlobalWits: a run waits while the other one is using it.
 
 **Security:** the web app listens on 127.0.0.1 only; Funnel adds HTTPS. The password is stored as a

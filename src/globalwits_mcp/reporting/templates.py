@@ -97,7 +97,7 @@ class ReportTemplate(BaseModel):
     )
     ai_insights: bool = Field(
         default=True,
-        description="Add an 'AI Insights' sheet: computed findings plus an LLM-written brief when an API key is set",
+        description="Add an 'AI Insights' sheet: computed findings plus an AI-written brief (Antigravity CLI first)",
     )
 
 

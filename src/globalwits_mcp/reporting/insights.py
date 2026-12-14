@@ -385,7 +385,7 @@ def compute_insights(df: pd.DataFrame, row_limit: int | None = None) -> InsightR
             Finding(
                 category="Data quality",
                 headline="; ".join(issues).capitalize() + ".",
-                detail="Species comes from product descriptions; an LLM key (GEMINI_API_KEY) classifies far more than the keyword fallback.",
+                detail="Species comes from product descriptions; AI classification (the Antigravity CLI, agy, or an API key) classifies far more than the keyword fallback.",
                 tone="warning",
             )
         )
