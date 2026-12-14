@@ -93,20 +93,25 @@ def test_default_layout_is_price_per_m3(tmp_path: Path) -> None:
     assert ws_summary["B8"].value == 2  # customers
     assert len(ws_summary._charts) == 1
 
-    # By Customer: a group row per customer (largest first), then one row per spec + supplier.
+    # By Customer: customer row, then a row per species, then a row per spec + supplier.
     ws = wb["By Customer"]
-    headers = [c.value for c in ws[4]]
+    headers = [c.value for c in ws[5]]
     assert headers[:6] == ["Customer", "Species", "Product", "Grade", "Thickness", "Supplier"]
     assert "Price (USD/m³)" in headers and "Unit price (as declared)" in headers
     price_col = headers.index("Price (USD/m³)") + 1
-    assert ws.cell(row=5, column=1).value == "PT Timber Indo"
-    assert ws.cell(row=5, column=price_col).value == (85000 + 62000) / 180
-    assert ws.row_dimensions[5].outline_level == 0
-    assert ws.row_dimensions[6].outline_level == 1
-    detail = {ws.cell(row=r, column=2).value: ws.cell(row=r, column=price_col).value for r in (6, 7)}
-    assert detail == {"Oak": 850.0, "Beech": 775.0}
-    assert ws.cell(row=6, column=headers.index("Unit price (as declared)") + 1).value in ("$850.00 / CBM", "$775.00 / CBM")
-    assert ws.cell(row=ws.max_row, column=1).value == "Grand total"
+    assert ws.cell(row=6, column=1).value == "PT Timber Indo"
+    assert ws.cell(row=6, column=price_col).value == (85000 + 62000) / 180
+    levels = [ws.row_dimensions[r].outline_level for r in range(6, 11)]
+    assert levels == [0, 1, 2, 1, 2]  # customer, Oak, Oak spec, Beech, Beech spec
+    species_rows = {ws.cell(row=r, column=2).value: ws.cell(row=r, column=price_col).value for r in (7, 9)}
+    assert species_rows == {"Oak": 850.0, "Beech": 775.0}
+    assert ws.cell(row=8, column=headers.index("Unit price (as declared)") + 1).value == "$850.00 / CBM"
+    assert ws.cell(row=ws.max_row, column=1).value == "Grand total (all rows)"
+    # Species filter drop-down, and a total that follows the filter
+    assert ws.auto_filter.ref.startswith("A5:")
+    hidden = {fc.colId for fc in ws.auto_filter.filterColumn if fc.hiddenButton}
+    assert 1 not in hidden and 6 in hidden  # Species (column B) keeps its drop-down; figures do not
+    assert str(ws.cell(row=4, column=9).value).startswith("=SUBTOTAL(109,")
 
     ws_species = wb["By Species"]
     assert ws_species.cell(row=5, column=1).value == "Oak"

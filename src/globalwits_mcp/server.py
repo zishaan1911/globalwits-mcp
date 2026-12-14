@@ -234,7 +234,8 @@ def globalwits_app_preview_report(report_path: str, max_rows: int = 150) -> dict
             header_idx = 0
             for idx, r in enumerate(all_rows[:10]):
                 non_empty = [c for c in r if c is not None and str(c).strip() != ""]
-                if len(non_empty) >= 2:
+                # A header row is all text (a totals line above the table has numbers).
+                if len(non_empty) >= 2 and all(isinstance(c, str) for c in non_empty):
                     header_idx = idx
                     break
             if not all_rows:
@@ -261,7 +262,7 @@ def _preview_value(val: Any) -> Any:
     return val
 
 
-_SUM_RE = re.compile(r"^=SUM\(\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)\)$")
+_SUM_RE = re.compile(r"^=(?:SUM\(|SUBTOTAL\(109,)\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)\)$")
 _IF_DIV_RE = re.compile(r"^=IF\((\$?[A-Z]+\$?\d+)>0,(\$?[A-Z]+\$?\d+)/(\$?[A-Z]+\$?\d+),0\)$")
 _REF_RE = re.compile(r"^\$?([A-Z]+)\$?(\d+)$")
 

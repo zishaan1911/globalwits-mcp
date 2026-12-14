@@ -18,6 +18,7 @@ import pandas as pd
 from openpyxl.chart import BarChart, Reference
 from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.filters import FilterColumn
 from openpyxl.worksheet.worksheet import Worksheet
 
 from globalwits_mcp.reporting import specs
@@ -29,6 +30,7 @@ from globalwits_mcp.reporting.theme import (
     BORDER_KPI,
     FILL_GROUP,
     FILL_HEADER,
+    FILL_SOFT,
     FILL_TITLE,
     FILL_TOTAL,
     FILL_ZEBRA,
@@ -355,7 +357,13 @@ SPEC_COLS = ["Species", "Product", "Grade", "Thickness"]
 
 
 def build_grouped(ws: Worksheet, df: pd.DataFrame, group_col: str, partner_col: str, title: str, subtitle: str) -> None:
-    """One group row per customer (or supplier) with totals, then one row per spec + partner."""
+    """Customer (or supplier) -> species -> spec rows, like an expandable pivot.
+
+    Level 0 is the customer with its totals, level 1 each species it bought, level 2 one row per
+    product / grade / thickness / supplier. The Species header has a filter drop-down: picking a
+    species leaves that species' rows for every customer, and the "rows shown" line above the
+    table totals what is visible (hidden helper columns hold the detail-only figures for it).
+    """
     group_label = "Customer" if group_col == "Purchaser" else "Supplier"
     partner_label = "Supplier" if partner_col == "Supplier" else "Customer"
     headers = [
@@ -372,72 +380,100 @@ def build_grouped(ws: Worksheet, df: pd.DataFrame, group_col: str, partner_col: 
         "Unit price (as declared)",
         "Volume from",
     ]
-    _banner(ws, title, subtitle, len(headers))
-    _widths(ws, [34, 16, 22, 12, 13, 34, 10, 12, 15, 13, 20, 22])
+    helpers = ["_shipments", "_volume", "_value", "_priced_value", "_priced_volume"]
+    n_main = len(headers)
+    first_helper = n_main + 1
+    _banner(ws, title, subtitle, n_main)
+    _widths(ws, [34, 16, 22, 12, 13, 34, 10, 12, 15, 13, 23, 22])
     ws.sheet_view.showGridLines = False
-    note = ws.cell(row=3, column=1, value="Grey italic price = volume estimated from weight (indicative). "
-                   "Use [-] / [+] at the left to collapse or open each " + group_label.lower() + ".")
+    note = ws.cell(row=3, column=1, value=(
+        "Pick a species with the ▼ on the Species header.  Use [-] / [+] at the left (or 1 / 2 / 3 above) "
+        f"to show {group_label.lower()}s only, species, or every spec.  Grey italic price = volume estimated from weight."
+    ))
     note.font = FONT_NOTE
-    header_row = 4
-    _header_row(ws, header_row, headers)
+    shown_row, header_row = 4, 5
+    _header_row(ws, header_row, headers + helpers)
     ws.freeze_panes = ws.cell(row=header_row + 1, column=2)
     ws.sheet_properties.outlinePr.summaryBelow = False
+    for offset in range(len(helpers)):
+        ws.column_dimensions[get_column_letter(first_helper + offset)].hidden = True
 
     if df.empty:
         _empty(ws, header_row + 1)
         return
 
-    groups = _ranked(df, group_col)
-    row = header_row + 1
-    for name, g in groups:
-        agg = _aggregate(g)
-        _put(ws, row, 1, name, font=FONT_GROUP, fill=FILL_GROUP)
-        for col in range(2, 7):
-            _put(ws, row, col, None, fill=FILL_GROUP)
-        _put(ws, row, 7, agg["shipments"], FMT_INT, font=FONT_BOLD, fill=FILL_GROUP)
-        _put(ws, row, 8, agg["volume"], FMT_M3, font=FONT_BOLD, fill=FILL_GROUP)
-        _put(ws, row, 9, agg["value"], FMT_USD0, font=FONT_BOLD, fill=FILL_GROUP)
-        _put(ws, row, 10, agg["price"], FMT_USD0,
-             font=FONT_ESTIMATE if _is_estimated(agg["source"]) else FONT_GROUP, fill=FILL_GROUP)
-        _put(ws, row, 11, None, fill=FILL_GROUP)
-        _put(ws, row, 12, agg["source"], fill=FILL_GROUP)
-        row += 1
+    def totals(r: int, agg: dict, font_label, fill, label_cols: dict[int, object], price_font=None, unit_price=None):
+        for col in range(1, 7):
+            value = label_cols.get(col)
+            _put(ws, r, col, value, font=font_label.get(col, FONT_BODY) if isinstance(font_label, dict) else font_label,
+                 fill=fill)
+        est = _is_estimated(agg["source"])
+        _put(ws, r, 7, agg["shipments"], FMT_INT, font=FONT_BOLD, fill=fill)
+        _put(ws, r, 8, agg["volume"], FMT_M3, font=FONT_BOLD, fill=fill)
+        _put(ws, r, 9, agg["value"], FMT_USD0, font=FONT_BOLD, fill=fill)
+        _put(ws, r, 10, agg["price"], FMT_USD0, font=FONT_ESTIMATE if est else (price_font or FONT_BOLD), fill=fill)
+        cell = _put(ws, r, 11, unit_price, fill=fill)
+        cell.alignment = ALIGN_RIGHT
+        _put(ws, r, 12, agg["source"], font=FONT_ESTIMATE if est else FONT_BODY, fill=fill)
 
-        details = [
-            (keys, _aggregate(d))
-            for keys, d in g.groupby(SPEC_COLS + [partner_col], dropna=False, sort=False)
-        ]
-        details.sort(key=lambda x: (str(x[0][0]), str(x[0][1]), -x[1]["value"]))
-        for idx, (keys, agg) in enumerate(details):
-            species, product, grade, thickness, partner = (("" if pd.isna(k) else k) for k in keys)
-            fill = FILL_ZEBRA if idx % 2 else None
-            est = _is_estimated(agg["source"])
-            _put(ws, row, 1, name, font=FONT_REPEAT, fill=fill)
-            _put(ws, row, 2, species, fill=fill)
-            _put(ws, row, 3, product, fill=fill)
-            _put(ws, row, 4, grade, fill=fill)
-            _put(ws, row, 5, thickness, fill=fill)
-            _put(ws, row, 6, partner, fill=fill)
-            _put(ws, row, 7, agg["shipments"], FMT_INT, fill=fill)
-            _put(ws, row, 8, agg["volume"], FMT_M3, fill=fill)
-            _put(ws, row, 9, agg["value"], FMT_USD0, fill=fill)
-            _put(ws, row, 10, agg["price"], FMT_USD0, font=FONT_ESTIMATE if est else FONT_BOLD, fill=fill)
-            _put(ws, row, 11, agg["unit_price"], fill=fill).alignment = ALIGN_RIGHT
-            _put(ws, row, 12, agg["source"], font=FONT_ESTIMATE if est else FONT_BODY, fill=fill)
+    first_data = header_row + 1
+    row = first_data
+    for name, g in _ranked(df, group_col):
+        totals(row, _aggregate(g), {1: FONT_GROUP}, FILL_GROUP, {1: name}, price_font=FONT_GROUP)
+        row += 1
+        for sp, sg in _ranked(g, "Species"):
+            sp_name = "" if pd.isna(sp) else sp
+            totals(row, _aggregate(sg), {1: FONT_REPEAT, 2: FONT_BOLD}, FILL_SOFT, {1: name, 2: sp_name})
             ws.row_dimensions[row].outline_level = 1
             row += 1
+            details = [(keys, d) for keys, d in sg.groupby(SPEC_COLS[1:] + [partner_col], dropna=False, sort=False)]
+            details.sort(key=lambda x: (str(x[0][0]), -float(x[1]["Value (USD)"].sum())))
+            for idx, (keys, d) in enumerate(details):
+                product, grade, thickness, partner = (("" if pd.isna(k) else k) for k in keys)
+                agg = _aggregate(d)
+                fill = FILL_ZEBRA if idx % 2 else None
+                totals(row, agg, {1: FONT_REPEAT, 2: FONT_REPEAT}, fill,
+                       {1: name, 2: sp_name, 3: product, 4: grade, 5: thickness, 6: partner},
+                       unit_price=agg["unit_price"])
+                for c in range(7, 10):
+                    ws.cell(row=row, column=c).font = FONT_BODY
+                # Detail-only figures for the "rows shown" total.
+                priced = d[d[PRICE_HEADER].notna()]
+                for offset, value in enumerate([
+                    agg["shipments"],
+                    agg["volume"] or 0.0,
+                    agg["value"],
+                    float(priced["Value (USD)"].sum()),
+                    float(priced[VOLUME_HEADER].sum()),
+                ]):
+                    ws.cell(row=row, column=first_helper + offset, value=value)
+                ws.row_dimensions[row].outline_level = 2
+                row += 1
+    last_data = row - 1
 
     total = _aggregate(df)
-    _put(ws, row, 1, "Grand total", font=FONT_BOLD, fill=FILL_TOTAL)
-    for col in range(2, 7):
-        _put(ws, row, col, None, fill=FILL_TOTAL)
-    _put(ws, row, 7, total["shipments"], FMT_INT, font=FONT_BOLD, fill=FILL_TOTAL)
-    _put(ws, row, 8, total["volume"], FMT_M3, font=FONT_BOLD, fill=FILL_TOTAL)
-    _put(ws, row, 9, total["value"], FMT_USD0, font=FONT_BOLD, fill=FILL_TOTAL)
-    _put(ws, row, 10, total["price"], FMT_USD0, font=FONT_BOLD, fill=FILL_TOTAL)
-    _put(ws, row, 11, None, fill=FILL_TOTAL)
-    _put(ws, row, 12, total["source"], fill=FILL_TOTAL)
-    ws.auto_filter.ref = f"A{header_row}:{get_column_letter(len(headers))}{row - 1}"
+    totals(row, total, FONT_BOLD, FILL_TOTAL, {1: "Grand total (all rows)"})
+
+    # "Rows shown" line: SUBTOTAL(109, ...) ignores rows hidden by the filter or collapsed.
+    def helper(offset: int) -> str:
+        return get_column_letter(first_helper + offset)
+
+    _put(ws, shown_row, 6, "Total of rows shown", font=FONT_GROUP, fill=FILL_TOTAL).alignment = ALIGN_RIGHT
+    for col, offset, fmt in ((7, 0, FMT_INT), (8, 1, FMT_M3), (9, 2, FMT_USD0)):
+        letter = helper(offset)
+        _put(ws, shown_row, col, f"=SUBTOTAL(109,{letter}{first_data}:{letter}{last_data})", fmt,
+             font=FONT_BOLD, fill=FILL_TOTAL)
+    for offset in (3, 4):
+        letter = helper(offset)
+        ws.cell(row=shown_row, column=first_helper + offset,
+                value=f"=SUBTOTAL(109,{letter}{first_data}:{letter}{last_data})")
+    pv, pvol = f"{helper(3)}{shown_row}", f"{helper(4)}{shown_row}"
+    _put(ws, shown_row, 10, f"=IF({pvol}>0,{pv}/{pvol},0)", FMT_USD0, font=FONT_GROUP, fill=FILL_TOTAL)
+
+    # Filter drop-downs on the name columns only; hide them on the figures and helpers.
+    ws.auto_filter.ref = f"A{header_row}:{helper(len(helpers) - 1)}{last_data}"
+    for col_id in range(6, n_main + len(helpers)):
+        ws.auto_filter.filterColumn.append(FilterColumn(colId=col_id, hiddenButton=True))
 
 
 # ---------------------------------------------------------------------------
@@ -597,6 +633,8 @@ SHIPMENT_COLUMNS: list[tuple[str, str, str | None, float]] = [
     ("Destination", "Destination Country", None, 14),
     ("Description", "Product Description", None, 60),
     ("Bill of Lading", "Bill of Lading", None, 16),
+    ("Customer (as recorded)", "Purchaser (as recorded)", None, 30),
+    ("Supplier (as recorded)", "Supplier (as recorded)", None, 30),
 ]
 
 
