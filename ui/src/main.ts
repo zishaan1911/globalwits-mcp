@@ -124,13 +124,19 @@ interface JobInfo {
 // ---------------------------------------------------------------------------
 
 const ALL_OUTPUT_VIEWS: { id: string; label: string }[] = [
-  { id: "executive_summary", label: "Executive Summary" },
-  { id: "purchaser_supplier", label: "Purchaser × Supplier" },
-  { id: "purchaser_species", label: "Purchaser × Species" },
-  { id: "supplier_purchaser", label: "Supplier × Purchaser" },
-  { id: "monthly_trend", label: "Monthly Trend" },
-  { id: "geography_ports", label: "Geography & Ports" },
-  { id: "raw_data", label: "Raw Data" },
+  { id: "summary", label: "Summary" },
+  { id: "by_customer", label: "By Customer (price/m³)" },
+  { id: "by_supplier", label: "By Supplier (price/m³)" },
+  { id: "by_species", label: "By Species (price range)" },
+  { id: "monthly", label: "Monthly" },
+  { id: "shipments", label: "Shipments" },
+  { id: "executive_summary", label: "Old: Executive Summary" },
+  { id: "purchaser_supplier", label: "Old: Purchaser × Supplier" },
+  { id: "purchaser_species", label: "Old: Purchaser × Species" },
+  { id: "supplier_purchaser", label: "Old: Supplier × Purchaser" },
+  { id: "monthly_trend", label: "Old: Monthly Trend" },
+  { id: "geography_ports", label: "Old: Geography & Ports" },
+  { id: "raw_data", label: "Old: Raw Data" },
 ];
 
 const BLANK_TEMPLATE: ReportTemplate = {
@@ -147,14 +153,7 @@ const BLANK_TEMPLATE: ReportTemplate = {
   top_n: 25,
 };
 
-const DEFAULT_VIEWS = [
-  "executive_summary",
-  "purchaser_supplier",
-  "purchaser_species",
-  "supplier_purchaser",
-  "monthly_trend",
-  "raw_data",
-];
+const DEFAULT_VIEWS = ["summary", "by_customer", "by_supplier", "by_species", "monthly", "shipments"];
 
 const DATE_WINDOWS: { id: string; label: string }[] = [
   { id: "last_30_days", label: "Last 30 days" },
