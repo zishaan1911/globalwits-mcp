@@ -81,6 +81,24 @@ Run one sample search (**Condition Setting** → **Export**) while the inspector
 ### 3. Configure Recurring Reports
 Add or edit YAML templates in `configs/reports/*.yaml` (see `configs/reports/example_hs_report.yaml`).
 
+The three monthly reports for APP Timber:
+
+| Template | HS codes | From | To |
+|---|---|---|---|
+| `logs_sawn_veneer_to_sea` | 4403, 4407, 4408 | any origin | ID, MY, TH, VN (one workbook each) |
+| `sea_export_to_eu` | 4409, 4410, 4411, 4418 | CN, ID, MY, SG, TH, VN | Europe and Canada |
+| `sea_export_to_americas` | 4409, 4410, 4411, 4418 | CN, ID, MY, SG, TH, VN | the Americas |
+
+Each covers the previous 12 whole months (`date_window: previous_12_months`; `previous_6_months`
+also exists). 4-digit codes are expanded to the 6- and 8-digit codes GlobalWits uses.
+
+**Reusing saved data.** With `reuse_saved_data: true` a template keeps the shipments it fetches,
+month by month, in `.state/trade_store/`. The next run takes the months that are final from there
+and fetches only the rest, in one query, so a monthly 12-month report asks GlobalWits for about the
+last three months instead of all twelve. A month is final once it was fetched at least 60 days after
+it ended (customs records keep arriving for weeks) and that fetch was not cut off by the row limit.
+Delete a folder under `.state/trade_store/` to fetch its filters from scratch.
+
 ### 4. Use via Antigravity MCP
 `install.ps1` registers the `globalwits` MCP server in `~/.gemini/config/mcp_config.json` and installs the skill `.agents/skills/globalwits-reporting/SKILL.md` to `~/.gemini/config/skills/`.
 
@@ -203,6 +221,9 @@ with the web password. Put the address in `.env` as `GLOBALWITS_PUBLIC_URL` so t
 
 **How schedules work**
 - A schedule picks a report template, how often it runs, the time (the server's local time) and who gets it.
+- A template split by country (one workbook per ID, MY, TH, VN) can send each country's workbook to
+  its own people: in the schedule form, one line per country, such as `ID: salesid@company.com`.
+  A workbook whose country has no line goes to the general recipients. Cc addresses get every email.
 - By default each run covers the period that just ended: the previous calendar month for monthly runs,
   the previous quarter for quarterly runs (they run in January, April, July and October), and so on.
   You can pick another period, or keep the template's own.
