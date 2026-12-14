@@ -1,0 +1,19 @@
+# Company names that should be treated as one company in reports.
+#
+# Reports already merge spellings that differ only in legal form, punctuation or spacing
+# ("PT. APP TIMBER", "APP TIMBER", "AP/P TIMBER") and drop "C/O <agent>" parts. Use this file
+# for the rest: list each company once, with the other names it appears under. The first name
+# is the one shown in reports.
+#
+# merge:
+#   PT APP TIMBER:
+#     - APPTIMBER INDONESIA
+#     - A.P.P. TIMBER INDO
+#
+# Two different companies whose names look almost the same can be kept apart:
+#
+# keep_apart:
+#   - [PT KAYU LAPIS INDONESIA, PT KAYU LAPIS INDAH]
+
+merge: {}
+keep_apart: []
