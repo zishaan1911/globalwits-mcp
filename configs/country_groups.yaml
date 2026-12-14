@@ -14,6 +14,8 @@ aliases:
   "TRINIDA AND TOBAGO": TRINIDAD AND TOBAGO
   "TRINIDAD & TOBAGO": TRINIDAD AND TOBAGO
   NZ: NEW ZEALAND
+  CN: CHINA
+  SG: SINGAPORE
 
 groups:
   sea:
@@ -21,6 +23,16 @@ groups:
     countries:
       - INDONESIA
       - MALAYSIA
+      - THAILAND
+      - VIETNAM
+
+  sea_exporters:
+    label: Asian exporters (CN, ID, MY, SG, TH, VN)
+    countries:
+      - CHINA
+      - INDONESIA
+      - MALAYSIA
+      - SINGAPORE
       - THAILAND
       - VIETNAM
 

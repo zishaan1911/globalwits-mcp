@@ -1,0 +1,25 @@
+name: logs_sawn_veneer_to_sea
+title: Logs, Sawn & Veneers to SEA
+description: Logs, sawn timber and veneer (HS 4403, 4407, 4408) from any origin to Southeast Asia, one report each for ID, MY, TH and VN. Sent monthly on the 1st for the previous 12 months.
+date_window: previous_12_months
+reuse_saved_data: true
+hs_expand_4digit: true
+hs_auto_expand_to_8: true
+classify_species: true
+limit: 50000
+top_n: 25
+hs_codes:
+  - "4403"
+  - "4407"
+  - "4408"
+destination_group: sea
+split_by: destination_country
+split_output_mode: separate_files
+output_views:
+  - summary
+  - by_customer
+  - by_supplier
+  - by_species
+  - monthly
+  - shipments
+output_prefix: logs_sawn_veneer_to_sea

@@ -1,16 +1,21 @@
 name: sea_export_to_americas
 title: SEA Export to Americas
-description: Shaped wood & builders joinery (HS 4409 & 4418) exported from SEA (separate for ID, MY, TH, VN) to the Americas.
-date_window: last_6_months
+description: Shaped wood, fibreboard, particleboard and joinery (HS 4409, 4410, 4411, 4418) exported from CN, ID, MY, SG, TH and VN to the Americas. Sent monthly on the 1st for the previous 12 months.
+date_window: previous_12_months
+reuse_saved_data: true
+hs_expand_4digit: true
+hs_auto_expand_to_8: true
+classify_species: true
+limit: 50000
+top_n: 25
 hs_codes:
   - "4409"
+  - "4410"
+  - "4411"
   - "4418"
-hs_expand_4digit: true
-origin_group: sea
+origin_group: sea_exporters
 destination_group: americas
-split_by: origin_country
-split_output_mode: separate_files
-classify_species: true
+split_by: none
 output_views:
   - summary
   - by_customer
@@ -18,6 +23,4 @@ output_views:
   - by_species
   - monthly
   - shipments
-limit: 1000
-top_n: 25
 output_prefix: sea_export_to_americas
