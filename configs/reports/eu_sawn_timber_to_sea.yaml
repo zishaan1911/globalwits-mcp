@@ -11,12 +11,12 @@ split_by: destination_country
 split_output_mode: separate_files
 classify_species: true
 output_views:
-  - executive_summary
-  - purchaser_supplier
-  - purchaser_species
-  - supplier_purchaser
-  - monthly_trend
-  - raw_data
+  - summary
+  - by_customer
+  - by_supplier
+  - by_species
+  - monthly
+  - shipments
 limit: 1000
 top_n: 25
 output_prefix: eu_sawn_timber_to_sea

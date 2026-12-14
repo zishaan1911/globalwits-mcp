@@ -30,12 +30,12 @@ SplitBy = Literal["none", "destination_country", "origin_country"]
 SplitOutputMode = Literal["separate_files", "single_workbook"]
 
 DEFAULT_OUTPUT_VIEWS: list[str] = [
-    "executive_summary",
-    "purchaser_supplier",
-    "purchaser_species",
-    "supplier_purchaser",
-    "monthly_trend",
-    "raw_data",
+    "summary",
+    "by_customer",
+    "by_supplier",
+    "by_species",
+    "monthly",
+    "shipments",
 ]
 
 
