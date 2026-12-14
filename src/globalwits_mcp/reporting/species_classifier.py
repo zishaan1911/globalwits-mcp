@@ -52,18 +52,23 @@ HS_SPECIES_FALLBACK: dict[str, str] = {
 
 # Ordered species keyword regexes for deterministic fallback when LLM is unavailable
 KEYWORD_SPECIES: list[tuple[str, str]] = [
-    (r"\b(?:white\s+oak|red\s+oak|european\s+oak|quercus|oak)\b", "Oak"),
-    (r"\b(?:fagus|beech)\b", "Beech"),
-    (r"\b(?:fraxinus|ash)\b", "Ash"),
+    # Oak is split the way buyers price it: European, American white, American red.
+    (r"\b(?:european|eur|french|german|polish|croatian|slavonian)\.?\s+(?:white\s+)?oak\b|\bquercus\s+(?:robur|petraea)\b", "European Oak"),
+    (r"\b(?:red\s+oak|quercus\s+rubra|roble\s+rojo|encino\s+rojo)\b", "Red Oak"),
+    (r"\b(?:white\s+oak|quercus\s+alba|encino\s+blanco|roble\s+blanco)\b", "White Oak"),
+    (r"\b(?:quercus|oak|roble|encino)\b", "Oak"),
+    (r"\b(?:fagus|beech|haya)\b", "Beech"),
+    (r"\b(?:hornbeam|carpinus)\b", "Hornbeam"),
+    (r"\b(?:fraxinus|ash|fresno)\b", "Ash"),
     (r"\b(?:radiata\s+pine|scots\s+pine|sylvestris|pinus|pine)\b", "Pine"),
     (r"\b(?:douglas\s+fir|pseudotsuga)\b", "Douglas Fir"),
     (r"\b(?:spruce|picea|fir|abies|spf)\b", "Spruce / Fir"),
     (r"\b(?:larch|larix)\b", "Larch"),
     (r"\b(?:birch|betula)\b", "Birch"),
-    (r"\b(?:maple|acer)\b", "Maple"),
-    (r"\b(?:cherry|prunus)\b", "Cherry"),
-    (r"\b(?:walnut|juglans)\b", "Walnut"),
-    (r"\b(?:poplar|tulipwood|liriodendron|populus)\b", "Poplar"),
+    (r"\b(?:maple|acer|arce)\b", "Maple"),
+    (r"\b(?:cherry|prunus|cerezo)\b", "Cherry"),
+    (r"\b(?:walnut|juglans|nogal)\b", "Walnut"),
+    (r"\b(?:poplar|tulipwood|liriodendron|populus|alamo)\b", "Poplar"),
     (r"\b(?:alder|alnus)\b", "Alder"),
     (r"\b(?:hickory|pecan|carya)\b", "Hickory"),
     (r"\b(?:teak|tectona)\b", "Teak"),
@@ -80,13 +85,13 @@ KEYWORD_SPECIES: list[tuple[str, str]] = [
     (r"\b(?:rosewood|dalbergia)\b", "Rosewood"),
     (r"\b(?:bamboo)\b", "Bamboo"),
     (r"\b(?:hemlock|tsuga)\b", "Hemlock"),
-    (r"\b(?:cedar|thuja|cedrus)\b", "Cedar"),
+    (r"\b(?:western\s+red\s+cedar|wrc|cedar|thuja|cedrus|cedro)\b", "Cedar"),
     (r"\b(?:cypress)\b", "Cypress"),
 ]
 
 LLM_SYSTEM_PROMPT = (
     "You are a timber trade specialist classifying customs shipment descriptions into concise, "
-    "standardized wood species names (e.g., 'Oak', 'White Oak', 'Red Oak', 'Beech', 'Ash', 'Walnut', "
+    "standardized wood species names (e.g., 'European Oak', 'White Oak', 'Red Oak', 'Oak', 'Beech', 'Hornbeam', 'Ash', 'Walnut', "
     "'Maple', 'Cherry', 'Birch', 'Poplar', 'Pine', 'Radiata Pine', 'Spruce / Fir', 'Douglas Fir', "
     "'Larch', 'Teak', 'Meranti', 'Sapele', 'Iroko', 'Mahogany', 'Eucalyptus', 'Acacia', 'Rubberwood', "
     "'Bamboo'). If no specific species can be inferred from the description or HS code, return "
