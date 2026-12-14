@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from globalwits_mcp.reporting import companies, price_sheets
 from globalwits_mcp.reporting.insights import InsightReport
+from globalwits_mcp.reporting.species_classifier import refine_species_by_origin
 from globalwits_mcp.scraper.models import SearchQuery, ShipmentRecord
 
 # APP Timber palette and shared cell styles (see theme.py)
@@ -85,8 +86,7 @@ class ReportSummary(BaseModel):
     unique_suppliers: int
     unique_species: int = 0
     unique_hs_codes: int
-    total_volume_m3: float = 0.0
-    avg_price_per_m3: float | None = None
+    total_volume_m3: float = Field(0.0, description="Solid wood (logs, sawn timber, panels) only; veneer is not in m³")
     date_range: str
     sheets: list[str] = Field(default_factory=list)
     insights: list[str] = Field(default_factory=list, description="Top computed findings")
@@ -120,7 +120,7 @@ def _records_to_df(records: list[ShipmentRecord]) -> pd.DataFrame:
                 "Date": r.shipment_date,
                 "Month": r.shipment_date.strftime("%Y-%m") if r.shipment_date else "Unknown",
                 "HS Code": r.hs_code or "Unknown",
-                "Species": r.species or "Unspecified Timber",
+                "Species": refine_species_by_origin(r.species or "Unspecified Timber", r.origin_country),
                 "Product Description": r.product_desc,
                 "Purchaser": canon["buyers"].get(r.importer or "", "Unknown"),
                 "Supplier": canon["suppliers"].get(r.exporter or "", "Unknown"),
@@ -740,30 +740,20 @@ def _append_views_to_workbook(
         _build_insights_sheet(_next_sheet("AI Insights"), insights, title)
 
     subtitle = _format_filter_subtitle(query, generated_at, date_range_str)
+    family_done = False
     for v in normalized:
         if v == "summary":
             ws = _next_sheet("Summary")
-            price_sheets.build_summary(ws, df, title, subtitle, insights)
+            price_sheets.build_summary(ws, df, title, subtitle, insights, date_range=date_range_str)
             price_sheets.style_tab(ws)
             if insights is not None:
                 _build_insights_sheet(_next_sheet("AI Insights"), insights, title)
-        elif v == "by_customer":
-            ws = _next_sheet("By Customer")
-            price_sheets.build_grouped(ws, df, "Purchaser", "Supplier", f"{title} — by customer", subtitle)
-            price_sheets.style_tab(ws)
-        elif v == "by_supplier":
-            ws = _next_sheet("By Supplier")
-            price_sheets.build_grouped(ws, df, "Supplier", "Purchaser", f"{title} — by supplier", subtitle)
-            price_sheets.style_tab(ws)
-        elif v == "by_species":
-            ws = _next_sheet("By Species")
-            price_sheets.build_species(ws, df, f"{title} — price by species and spec", subtitle)
-            price_sheets.style_tab(ws)
-        elif v == "monthly":
-            if len(price_sheets.months_in(df)) >= 2:
-                ws = _next_sheet("Monthly")
-                price_sheets.build_monthly(ws, df, f"{title} — by month", subtitle)
-                price_sheets.style_tab(ws)
+        elif v in price_sheets.FAMILY_VIEWS:
+            # All per-product sheets are built together, at the first of them, product by product.
+            if not family_done:
+                family_views = [x for x in normalized if x in price_sheets.FAMILY_VIEWS]
+                price_sheets.build_family_views(df, family_views, _next_sheet, title, subtitle, date_range_str)
+                family_done = True
         elif v == "shipments":
             price_sheets.build_shipments(_next_sheet("Shipments"), df)
         elif v == "executive_summary":
@@ -863,12 +853,7 @@ def build_excel_report(
 
 
 def _volume_summary_fields(df: pd.DataFrame) -> dict:
-    totals = price_sheets.report_totals(df)
-    price = totals["price"]
-    return {
-        "total_volume_m3": round(float(totals["volume"]), 2),
-        "avg_price_per_m3": round(float(price), 2) if price else None,
-    }
+    return {"total_volume_m3": round(float(price_sheets.report_totals(df)["volume"]), 2)}
 
 
 def _insight_summary_fields(insights: InsightReport | None) -> dict:

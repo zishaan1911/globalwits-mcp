@@ -288,7 +288,7 @@ async def test_agent_writes_and_saves_brief_without_any_api_key(tmp_path: Path) 
         vals = [c for row in wb["AI Insights"].iter_rows(values_only=True) for c in row if isinstance(c, str)]
         assert any("Buyer 2 leads." in v for v in vals)
         assert any("written by the Antigravity agent" in v for v in vals)
-        assert wb["Summary"]._charts  # rebuilt from inputs, so charts survive
+        assert wb["Summary"]["A1"].value  # rebuilt from inputs, so the Summary survives
         assert globalwits_save_ai_brief(str(tmp_path / "x.xlsx"), ["a"], [], [], [])["error_code"] == "FILE_NOT_FOUND"
 
 

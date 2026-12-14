@@ -79,51 +79,84 @@ def test_default_layout_is_price_per_m3(tmp_path: Path) -> None:
     assert summary.unique_suppliers == 2
     assert summary.unique_species == 3
     assert summary.total_volume_m3 == 240.0
-    assert summary.avg_price_per_m3 == 837.5  # 201,000 / 240 m³
-    assert summary.sheets == ["Summary", "By Customer", "By Supplier", "By Species", "Monthly", "Shipments"]
+    assert not hasattr(summary, "avg_price_per_m3")  # no blended average across species
+    assert summary.sheets == ["Summary", "By Customer", "By Supplier", "Price Guide", "Monthly", "Shipments"]
 
     wb = load_workbook(str(out_file))
     assert wb.sheetnames == summary.sheets
 
     ws_summary = wb["Summary"]
     assert ws_summary["A1"].value == "EU Sawn Timber to SEA (ID)"
-    assert ws_summary["A5"].value == 3  # shipments
-    assert ws_summary["B5"].value == 201000.0  # total value
-    assert ws_summary["A8"].value == 837.5  # average price per m³
-    assert ws_summary["B8"].value == 2  # customers
-    assert len(ws_summary._charts) == 1
+    assert ws_summary["A2"].value.endswith("|  Filters: HS: 440791, 440792, 440795, Purchasing: INDONESIA")
+    assert ws_summary["A3"].value == "Date range: 2026-Sep-10 to 2026-Nov-20"
+    assert ws_summary["A6"].value == 3  # shipments
+    assert ws_summary["B6"].value == 201000.0  # total value
+    assert ws_summary["A10"].value == "Sawn timber"
+    assert ws_summary["F10"].value == "240 m³"
+    # Top customers: legal forms dropped
+    assert ws_summary["A15"].value == "Timber Indo" and ws_summary["F15"].value == "Holz"
 
-    # By Customer: customer row, then a row per species, then a row per spec + supplier.
+    # By Customer: customers A-Z with totals only, then one priced row per specification + supplier.
     ws = wb["By Customer"]
     headers = [c.value for c in ws[5]]
-    assert headers[:6] == ["Customer", "Species", "Product", "Grade", "Thickness", "Supplier"]
-    assert "Price (USD/m³)" in headers and "Unit price (as declared)" in headers
-    price_col = headers.index("Price (USD/m³)") + 1
-    assert ws.cell(row=6, column=1).value == "PT Timber Indo"
-    assert ws.cell(row=6, column=price_col).value == (85000 + 62000) / 180
-    levels = [ws.row_dimensions[r].outline_level for r in range(6, 11)]
-    assert levels == [0, 1, 2, 1, 2]  # customer, Oak, Oak spec, Beech, Beech spec
-    species_rows = {ws.cell(row=r, column=2).value: ws.cell(row=r, column=price_col).value for r in (7, 9)}
-    assert species_rows == {"Oak": 850.0, "Beech": 775.0}
-    assert ws.cell(row=8, column=headers.index("Unit price (as declared)") + 1).value == "$850.00 / CBM"
-    assert ws.cell(row=ws.max_row, column=1).value == "Grand total (all rows)"
-    # Species filter drop-down, and a total that follows the filter
-    assert ws.auto_filter.ref.startswith("A5:")
+    assert headers == ["Customer", "Species", "Origin", "Supplier", "Volume (m³)", "Value (USD)", "Price (USD/m³)"]
+    assert [ws.cell(row=r, column=1).value for r in range(6, 12)] == [
+        "Java Wood", "Java Wood", "Timber Indo", "Timber Indo", "Timber Indo", "Total"
+    ]
+    assert [ws.row_dimensions[r].outline_level for r in range(6, 11)] == [0, 1, 0, 1, 1]
+    assert ws.cell(row=8, column=7).value is None  # no price on a customer row
+    assert ws.cell(row=8, column=6).value == 147000
+    assert {ws.cell(row=r, column=2).value: ws.cell(row=r, column=7).value for r in (9, 10)} == {
+        "European Oak": 850, "Beech": 775
+    }
+    assert ws.cell(row=11, column=6).value == 201000
+    # Drop-downs on the text columns only
+    assert ws.auto_filter.ref == "A5:G10"
     hidden = {fc.colId for fc in ws.auto_filter.filterColumn if fc.hiddenButton}
-    assert 1 not in hidden and 6 in hidden  # Species (column B) keeps its drop-down; figures do not
-    assert str(ws.cell(row=4, column=9).value).startswith("=SUBTOTAL(109,")
+    assert 1 not in hidden and 5 in hidden
 
-    ws_species = wb["By Species"]
-    assert ws_species.cell(row=5, column=1).value == "Oak"
+    ws_sup = wb["By Supplier"]
+    assert [ws_sup.cell(row=r, column=1).value for r in (6, 8)] == ["Bavaria Wood", "Holz"]
+
+    ws_guide = wb["Price Guide"]
+    assert [c.value for c in ws_guide[5]][:2] == ["Species", "Origin"]
+    assert [ws_guide.cell(row=7, column=c).value for c in (1, 2, 6, 7, 8)] == ["European Oak", "GERMANY", 850, 850, 850]
 
     ws_monthly = wb["Monthly"]
-    assert [c.value for c in ws_monthly[5]][:5] == ["Customer", "Species", "Sep 2026", "Oct 2026", "Nov 2026"]
+    assert [c.value for c in ws_monthly[6]] == ["Customer", "Species", "Sep 2026", "Oct 2026", "Nov 2026", "Total"]
+    assert ws_monthly["A15"].value == "Price (USD/m³) by month"
 
     ws_ship = wb["Shipments"]
     ship_headers = [c.value for c in ws_ship[1]]
-    assert ship_headers[:4] == ["Date", "Customer", "Supplier", "Species"]
+    assert ship_headers[:5] == ["Date", "Customer", "Supplier", "Product", "Species"]
+    assert ship_headers[-2:] == ["Customer as recorded", "Supplier as recorded"]
     assert ws_ship.max_row == 4
     assert ws_ship.auto_filter.ref.startswith("A1:")
+
+
+def test_products_get_their_own_sheets(tmp_path: Path) -> None:
+    veneer = ShipmentRecord(
+        shipment_date=date(2026, 11, 2),
+        hs_code="440890",
+        product_desc="SLICED WALNUT VENEER 0.6 MM",
+        species="Walnut",
+        importer="PT Timber Indo",
+        exporter="Veneer Works LLC",
+        origin_country="UNITED STATES",
+        destination_country="INDONESIA",
+        quantity=10000,
+        quantity_unit="MTK",
+        value_usd=30000.0,
+    )
+    out_file = tmp_path / "families.xlsx"
+    summary = build_excel_report(_sample_records() + [veneer], out_file)
+    assert summary.total_volume_m3 == 240.0  # veneer m² are not added to solid wood m³
+    assert "Sawn - By Customer" in summary.sheets and "Veneer - By Customer" in summary.sheets
+    ws = load_workbook(out_file)["Veneer - By Customer"]
+    headers = [c.value for c in ws[5]]
+    assert "Price (USD per unit)" in headers and "Volume (m³)" not in headers
+    row = [c.value for c in ws[7]]
+    assert row[headers.index("Price (USD per unit)")] == 3.0
 
 
 def test_monthly_sheet_skipped_for_one_month(tmp_path: Path) -> None:
@@ -165,7 +198,6 @@ def test_empty_report_builds(tmp_path: Path) -> None:
     summary = build_excel_report(records=[], output_path=tmp_path / "empty.xlsx")
     assert summary.total_shipments == 0
     assert summary.total_volume_m3 == 0.0
-    assert summary.avg_price_per_m3 is None
 
 
 def test_build_multi_slice_single_workbook(tmp_path: Path) -> None:
