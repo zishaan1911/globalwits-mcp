@@ -86,7 +86,11 @@
         <label for="s-window">Period covered</label>
         <select id="s-window"></select>
         <label for="s-recipients">Send to</label>
-        <textarea id="s-recipients" rows="2" required placeholder="name@company.com, other@company.com"></textarea>
+        <textarea id="s-recipients" rows="2" placeholder="name@company.com, other@company.com"></textarea>
+        <label for="s-split">Send each country's file to its own people (optional)</label>
+        <textarea id="s-split" rows="3" placeholder="ID: salesid@company.com&#10;MY: salesmy@company.com"></textarea>
+        <label for="s-cc">Cc (optional)</label>
+        <textarea id="s-cc" rows="2" placeholder="manager@company.com"></textarea>
         <label class="check"><input id="s-enabled" type="checkbox" checked> Active</label>
         <div class="row">
           <button type="submit" class="primary">Save</button>

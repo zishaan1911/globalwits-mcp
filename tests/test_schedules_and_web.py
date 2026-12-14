@@ -282,3 +282,71 @@ async def test_portal_lock_makes_runs_take_turns(project: Path) -> None:
 
     await asyncio.gather(run("a"), run("b"))
     assert events == ["a in", "wait", "a out", "b in", "b out"]
+
+
+async def test_each_country_file_goes_to_its_own_people_with_cc(project: Path, monkeypatch) -> None:
+    from globalwits_mcp import mailer, schedules, server
+
+    files = {}
+    for label in ("ID", "MY", "TH"):
+        files[label] = project / "reports" / f"r_{label}.xlsx"
+        files[label].parent.mkdir(parents=True, exist_ok=True)
+        files[label].write_bytes(b"PK fake workbook")
+
+    async def fake_impl(**kw):
+        return {
+            "ok": True,
+            "mode": "separate_files",
+            "summaries": [
+                {"output_path": str(f), "title": f"Logs ({k})", "slice_label": k, "total_shipments": 1}
+                for k, f in files.items()
+            ],
+        }
+
+    sent: list[dict] = []
+    monkeypatch.setattr(server, "_run_generate_report_impl", fake_impl)
+    monkeypatch.setattr(mailer, "send_email", lambda **kw: sent.append(kw))
+    s = schedules.upsert_schedule({
+        "name": "Logs to SEA",
+        "template_name": "sawn",
+        "split_recipients": {"id": ["salesid@example.com"], "MY": ["salesmy@example.com"]},
+        "cc": ["boss@example.com"],
+    })
+    assert s.recipients == [] and s.split_recipients["ID"] == ["salesid@example.com"]
+
+    result = await schedules.run_schedule(s.id, lambda m: None)
+
+    by_to = {tuple(m["to"]): m for m in sent}
+    assert set(by_to) == {("salesid@example.com",), ("salesmy@example.com",)}
+    assert by_to[("salesid@example.com",)]["attachments"] == [files["ID"]]
+    assert all(m["cc"] == ["boss@example.com"] for m in sent)
+    assert result["ok"] and result["no_recipient"] == ["TH"]
+    assert "no recipient for TH" in schedules.load_schedules()[s.id].last_message
+
+
+def test_schedule_needs_someone_to_send_to() -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        _sched(recipients=[])
+    assert _sched(recipients=[], split_recipients={"VN": ["v@example.com"]}).recipients_for("vn") == ["v@example.com"]
+    assert _sched(split_recipients={"VN": ["v@example.com"]}).recipients_for("ID") == ["a@example.com"]
+
+
+def test_cc_header_skips_addresses_already_in_to(monkeypatch) -> None:
+    from globalwits_mcp import mailer
+    from globalwits_mcp.config import GlobalWitsSettings
+
+    seen = {}
+
+    class FakeSMTP:
+        def __init__(self, *a, **kw): ...
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def login(self, *a): ...
+        def send_message(self, msg): seen["msg"] = msg
+
+    monkeypatch.setattr(mailer.smtplib, "SMTP_SSL", FakeSMTP)
+    cfg = GlobalWitsSettings(smtp_user="s@example.com", smtp_password="x", smtp_port=465)
+    mailer.send_email(to=["a@example.com"], cc=["A@example.com", "c@example.com"], subject="s", text="t", settings=cfg)
+    assert seen["msg"]["Cc"] == "c@example.com"

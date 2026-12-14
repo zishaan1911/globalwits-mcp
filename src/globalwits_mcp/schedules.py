@@ -18,7 +18,7 @@ import threading
 from typing import Any, Literal
 import uuid
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from globalwits_mcp import jobs
 from globalwits_mcp.config import get_settings
@@ -49,6 +49,8 @@ WINDOW_CHOICES: tuple[str, ...] = (
     "previous_month",
     "previous_quarter",
     "previous_year",
+    "previous_6_months",
+    "previous_12_months",
 )
 
 
@@ -67,7 +69,12 @@ class Schedule(BaseModel):
     day: int = Field(default=1, ge=1, le=28, description="Monthly / quarterly / yearly: day of the month")
     month: int = Field(default=1, ge=1, le=12, description="Yearly: month")
     date_window: str = Field(default="auto")
-    recipients: list[str] = Field(min_length=1)
+    recipients: list[str] = Field(default_factory=list, description="To: every workbook without its own recipients")
+    cc: list[str] = Field(default_factory=list, description="Cc on every email")
+    split_recipients: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description="Per split (e.g. ID, MY): that workbook goes in its own email to these addresses",
+    )
     enabled: bool = True
     created_at: datetime = Field(default_factory=_now)
     anchor_at: datetime = Field(default_factory=_now, description="Next run is the first slot after this")
@@ -100,10 +107,32 @@ class Schedule(BaseModel):
     def _check_recipients(cls, v: list[str]) -> list[str]:
         from globalwits_mcp.mailer import parse_recipients
 
-        out = parse_recipients(v)
-        if not out:
+        return parse_recipients(v)
+
+    @field_validator("cc")
+    @classmethod
+    def _check_cc(cls, v: list[str]) -> list[str]:
+        from globalwits_mcp.mailer import parse_recipients
+
+        return parse_recipients(v)
+
+    @field_validator("split_recipients")
+    @classmethod
+    def _check_split(cls, v: dict[str, list[str]]) -> dict[str, list[str]]:
+        from globalwits_mcp.mailer import parse_recipients
+
+        out = {k.strip().upper(): parse_recipients(addrs) for k, addrs in (v or {}).items() if k.strip()}
+        return {k: addrs for k, addrs in out.items() if addrs}
+
+    @model_validator(mode="after")
+    def _someone_to_send_to(self) -> "Schedule":
+        if not self.recipients and not self.split_recipients:
             raise ValueError("add at least one recipient")
-        return out
+        return self
+
+    def recipients_for(self, slice_label: str | None) -> list[str]:
+        """Who gets the workbook for one split (falls back to the general recipients)."""
+        return self.split_recipients.get((slice_label or "").upper()) or self.recipients
 
     # --- timing ---------------------------------------------------------------------------
 
@@ -219,7 +248,10 @@ def upsert_schedule(data: dict[str, Any], schedule_id: str | None = None) -> Sch
         return sched
 
 
-_EDITABLE = {"name", "template_name", "frequency", "time", "weekday", "day", "month", "date_window", "recipients", "enabled"}
+_EDITABLE = {
+    "name", "template_name", "frequency", "time", "weekday", "day", "month", "date_window",
+    "recipients", "cc", "split_recipients", "enabled",
+}
 
 
 def delete_schedule(schedule_id: str) -> bool:
@@ -273,20 +305,44 @@ async def run_schedule(schedule_id: str, progress: jobs.ProgressFn) -> dict[str,
         _update(schedule_id, last_status="failed", last_message=message)
         return result
 
-    reports = [s["output_path"] for s in mailer.report_summaries(result)]
+    summaries = mailer.report_summaries(result)
+    reports = [s["output_path"] for s in summaries]
+    sent_to: list[str] = []
+    skipped: list[str] = []
     try:
-        progress(f"Emailing {len(reports)} workbook(s) to {', '.join(sched.recipients)}...")
-        subject, text, html_body, attachments = mailer.compose_report_email(schedule_name=sched.name, result=result)
-        await asyncio.to_thread(
-            mailer.send_email, to=sched.recipients, subject=subject, text=text, html_body=html_body, attachments=attachments
-        )
+        for to, batch in email_batches(sched, summaries):
+            if not to:
+                skipped += [s.get("slice_label") or "ALL" for s in batch]
+                continue
+            label = ", ".join(s.get("slice_label") or "ALL" for s in batch)
+            progress(f"Emailing {label} to {', '.join(to)}" + (f" (cc {', '.join(sched.cc)})" if sched.cc else "") + "...")
+            part = {**result, "summaries": batch, "summary": None}
+            subject, text, html_body, attachments = mailer.compose_report_email(schedule_name=sched.name, result=part)
+            await asyncio.to_thread(
+                mailer.send_email, to=to, cc=sched.cc, subject=subject, text=text, html_body=html_body, attachments=attachments
+            )
+            sent_to += [a for a in to if a not in sent_to]
     except Exception as exc:
         message = f"Report built but the email failed: {exc}"
+        if sent_to:
+            message += f" (already sent to {', '.join(sent_to)})"
         _update(schedule_id, last_status="failed", last_message=message, last_reports=reports)
         return {**result, "ok": False, "error_code": "EMAIL_FAILED", "message": message}
 
-    _update(schedule_id, last_status="ok", last_message=f"Sent to {', '.join(sched.recipients)}", last_reports=reports)
-    return {**result, "emailed_to": sched.recipients}
+    message = f"Sent to {', '.join(sent_to)}" if sent_to else "Nothing sent"
+    if skipped:
+        message += f"; no recipient for {', '.join(skipped)}"
+    _update(schedule_id, last_status="ok", last_message=message, last_reports=reports)
+    return {**result, "emailed_to": sent_to, "cc": sched.cc, "no_recipient": skipped}
+
+
+def email_batches(sched: Schedule, summaries: list[dict[str, Any]]) -> list[tuple[list[str], list[dict[str, Any]]]]:
+    """Group workbooks by who receives them: a split with its own recipients gets its own email."""
+    batches: dict[tuple[str, ...], list[dict[str, Any]]] = {}
+    for s in summaries:
+        to = tuple(sched.recipients_for(s.get("slice_label")))
+        batches.setdefault(to, []).append(s)
+    return [(list(to), batch) for to, batch in batches.items()]
 
 
 def _notify_failure(sched: Schedule, message: str, progress: jobs.ProgressFn) -> None:

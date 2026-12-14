@@ -44,6 +44,7 @@ def send_email(
     *,
     to: list[str],
     subject: str,
+    cc: list[str] | None = None,
     text: str,
     html_body: str | None = None,
     attachments: list[Path] | None = None,
@@ -61,6 +62,9 @@ def send_email(
     msg = EmailMessage()
     msg["From"] = formataddr((cfg.mail_from_name, cfg.smtp_user or ""))
     msg["To"] = ", ".join(to)
+    cc = [a for a in (cc or []) if a.lower() not in {t.lower() for t in to}]
+    if cc:
+        msg["Cc"] = ", ".join(cc)
     msg["Subject"] = subject
     msg["Message-ID"] = make_msgid(domain=(cfg.smtp_user or "localhost").split("@")[-1])
     msg.set_content(text)

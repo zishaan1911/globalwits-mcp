@@ -12,7 +12,21 @@ const WINDOW_LABELS = {
   previous_month: "Previous calendar month",
   previous_quarter: "Previous calendar quarter",
   previous_year: "Previous calendar year",
+  previous_6_months: "Previous 6 whole months",
+  previous_12_months: "Previous 12 whole months",
 };
+
+const splitText = (m) => Object.entries(m || {}).map(([k, v]) => `${k}: ${v.join(", ")}`).join("\n");
+function parseSplit(text) {
+  const out = {};
+  for (const line of text.split(/\n+/)) {
+    const i = line.indexOf(":");
+    if (i < 1) continue;
+    const addrs = line.slice(i + 1).split(/[,;\s]+/).filter(Boolean);
+    if (addrs.length) out[line.slice(0, i).trim().toUpperCase()] = addrs;
+  }
+  return out;
+}
 const FREQ_LABELS = { daily: "Daily", weekly: "Weekly", monthly: "Monthly", quarterly: "Quarterly", yearly: "Yearly" };
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -199,7 +213,9 @@ function scheduleCard(s) {
     el("h3", {}, s.name, " ", s.enabled ? null : el("span", { class: "pill" }, "paused"), " ", status),
     el("div", { class: "meta" }, `${s.description} · ${template ? template.title : s.template_name + " (missing template)"}`),
     el("div", { class: "meta" }, `Period: ${WINDOW_LABELS[s.date_window] || s.date_window}`),
-    el("div", { class: "meta" }, `To: ${s.recipients.join(", ")}`),
+    s.recipients.length ? el("div", { class: "meta" }, `To: ${s.recipients.join(", ")}`) : null,
+    ...Object.entries(s.split_recipients || {}).map(([k, v]) => el("div", { class: "meta" }, `${k} file to: ${v.join(", ")}`)),
+    s.cc && s.cc.length ? el("div", { class: "meta" }, `Cc: ${s.cc.join(", ")}`) : null,
     el("div", { class: "meta" }, s.enabled ? `Next: ${fmtDate(s.next_run_at)}` : "Paused"),
     s.last_run_at ? el("div", { class: "meta" }, `Last: ${fmtDate(s.last_run_at)} · ${s.last_message || ""}`) : null,
     s.last_reports && s.last_reports.length && s.last_status === "ok" ? el("div", { class: "meta" }, "Reports are in Recent reports.") : null,
@@ -250,6 +266,8 @@ function openForm(s = null) {
   options($("s-window"), state.windows.map((w) => [w, WINDOW_LABELS[w] || w]), s ? s.date_window : "auto");
   $("s-time").value = s ? s.time : "07:00";
   $("s-recipients").value = s ? s.recipients.join(", ") : "";
+  $("s-split").value = s ? splitText(s.split_recipients) : "";
+  $("s-cc").value = s && s.cc ? s.cc.join(", ") : "";
   $("s-enabled").checked = s ? s.enabled : true;
   setFrequency(s ? s.frequency : "monthly");
   $("schedule-form").hidden = false;
@@ -272,6 +290,8 @@ $("schedule-form").addEventListener("submit", async (e) => {
     month: Number($("s-month").value),
     date_window: $("s-window").value,
     recipients: $("s-recipients").value.split(/[,;\s]+/).filter(Boolean),
+    split_recipients: parseSplit($("s-split").value),
+    cc: $("s-cc").value.split(/[,;\s]+/).filter(Boolean),
     enabled: $("s-enabled").checked,
   };
   try {
