@@ -23,6 +23,8 @@ DateWindow = Literal[
     "previous_month",
     "previous_quarter",
     "previous_year",
+    "previous_6_months",
+    "previous_12_months",
     "custom",
 ]
 
@@ -89,6 +91,10 @@ class ReportTemplate(BaseModel):
         default=True,
         description="Run AI/LLM species classification on unique product descriptions for Purchaser x Species view",
     )
+    reuse_saved_data: bool = Field(
+        default=False,
+        description="Keep fetched shipments month by month and fetch only the months not yet final on the next run",
+    )
     ai_insights: bool = Field(
         default=True,
         description="Add an 'AI Insights' sheet: computed findings plus an LLM-written brief when an API key is set",
@@ -120,6 +126,11 @@ def resolve_date_window(window: DateWindow, today: date | None = None) -> tuple[
         return date(end.year, 3 * ((end.month - 1) // 3) + 1, 1), end
     if window == "previous_year":
         return date(ref.year - 1, 1, 1), date(ref.year - 1, 12, 31)
+    if window in ("previous_6_months", "previous_12_months"):
+        months = 6 if window == "previous_6_months" else 12
+        end = date(ref.year, ref.month, 1) - timedelta(days=1)
+        first = end.year * 12 + end.month - 1 - (months - 1)
+        return date(first // 12, first % 12 + 1, 1), end
     return None, None
 
 

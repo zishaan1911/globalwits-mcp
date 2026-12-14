@@ -165,6 +165,8 @@ const DATE_WINDOWS: { id: string; label: string }[] = [
   { id: "previous_month", label: "Previous calendar month" },
   { id: "previous_quarter", label: "Previous calendar quarter" },
   { id: "previous_year", label: "Previous calendar year" },
+  { id: "previous_6_months", label: "Previous 6 whole months" },
+  { id: "previous_12_months", label: "Previous 12 whole months" },
   { id: "custom", label: "Custom range" },
 ];
 
