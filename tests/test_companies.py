@@ -10,7 +10,7 @@ from globalwits_mcp.reporting.companies import canonical_names, company_key, loa
 def test_spellings_of_one_company_merge() -> None:
     names = ["PT. APP TIMBER", "APP TIMBER", "AP/P TIMBER", "PT APP TIMBER", "pt app timber"]
     mapped = canonical_names(names)
-    assert set(mapped.values()) == {"PT APP TIMBER"}
+    assert set(mapped.values()) == {"APP TIMBER"}
 
 
 def test_agents_and_legal_forms_are_ignored() -> None:
@@ -33,7 +33,7 @@ def test_small_typos_merge_but_different_companies_do_not() -> None:
 
 def test_most_used_spelling_is_shown() -> None:
     mapped = canonical_names(["PT. SAMAWOOD UTAMA"] * 5 + ["SAMAWOOD UTAMA"])
-    assert mapped["SAMAWOOD UTAMA"] == "PT SAMAWOOD UTAMA"
+    assert mapped["SAMAWOOD UTAMA"] == "SAMAWOOD UTAMA"
 
 
 def test_unknown_names() -> None:

@@ -45,6 +45,11 @@ LEGAL_PHRASES = [
     r"\bS\s*L\b",
 ]
 UNKNOWN = {"", "UNKNOWN", "N/A", "NA", "-", "NONE", "TO ORDER", "TO THE ORDER"}
+# Forms that end the company name even mid-string: "FEHRENSEN GMBH-SAGEWERK & HOLZHANDLUNG" is FEHRENSEN.
+STRONG_FORMS = {
+    "GMBH", "LTD", "LIMITED", "INC", "INCORPORATED", "LLC", "CORP", "CORPORATION", "BHD", "BERHAD", "PLC",
+    "PTE", "SRL", "SPA", "BV", "DOO", "KFT", "TBK", "SARL", "OY", "OYJ", "LTDA",
+}
 FUZZY_RATIO = 0.92  # how alike two keys must be to merge (1.0 = identical)
 FUZZY_MIN_LEN = 8  # short names are too risky to merge by similarity
 
@@ -54,6 +59,8 @@ def _strip_agent(name: str) -> str:
     m = re.search(r"\bAS\s+(?:AN?\s+)?(?:NVOCC|WOCC|OCC|AGENTS?|FORWARDERS?)\s+(?:FOR|OF)\s+(.+)$", name, re.IGNORECASE)
     if m:
         name = m.group(1)
+    else:  # the company after "AS NVOCC FOR" was cut off in the source: keep the forwarder
+        name = re.sub(r",?\s+AS\s+(?:AN?\s+)?(?:NVOCC|WOCC|OCC|AGENTS?|FORWARDERS?)\b.*$", "", name, flags=re.IGNORECASE)
     return re.split(r"\s+(?:C\s*/\s*O|C\.O\.|CARE OF|O/B|ON BEHALF OF|VIA)\s+", name, maxsplit=1, flags=re.IGNORECASE)[0]
 
 
@@ -63,11 +70,18 @@ def company_key(name: str) -> str:
     if text in UNKNOWN:
         return ""
     text = _strip_agent(text)
+    # German spellings: "HÄBERLEIN", "HAEBERLEIN" and "HABERLEIN" are one name
+    text = text.translate(str.maketrans("ÄÖÜ", "AOU"))
+    text = re.sub(r"(?<=[A-Z])([AOU])E", r"\1", text)
     text = text.replace("&", " AND ")
     text = re.sub(r"[^A-Z0-9/]+", " ", text)
     for phrase in LEGAL_PHRASES:
         text = re.sub(phrase, " ", text)
     tokens = text.replace("/", "").split()
+    for i, token in enumerate(tokens):
+        if i > 0 and token in STRONG_FORMS:
+            tokens = tokens[:i]
+            break
     while tokens and tokens[0] in LEGAL_FORMS:
         tokens.pop(0)
     while tokens and tokens[-1] in LEGAL_FORMS:
@@ -77,10 +91,29 @@ def company_key(name: str) -> str:
     return "".join(tokens)
 
 
+# Legal forms dropped from the front or the end of a displayed name.
+LEADING_FORMS = {"PT", "CV", "UD", "FA", "AB", "KOPERASI"}
+TRAILING_FORMS = LEGAL_FORMS - {"THE"} | {"S", "SAPI", "SAB", "COLTD", "COINC", "PTELTD", "SDNBHD", "SPZOO", "LTDA"}
+
+
+def _bare(token: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", token.upper())
+
+
 def display_name(name: str) -> str:
-    """Tidy one spelling for display: single spaces, no "C/O agent", "PT." as "PT"."""
+    """The name without legal forms or agents: "PT. APP TIMBER" -> "APP TIMBER",
+    "MADERAS TORRES S.A. DE C.V." -> "MADERAS TORRES", "CICON TIMBER A/S C/O X" -> "CICON TIMBER"."""
     text = _strip_agent(" ".join((name or "").split())).strip(" ,;")
-    return re.sub(r"^(PT|CV|UD)\.\s*", r"\1 ", text, flags=re.IGNORECASE)
+    cut = re.search(r"(?<=\w)[\s,.\-]+(?:" + "|".join(sorted(STRONG_FORMS)) + r")\b", text.upper())
+    if cut:
+        text = text[: cut.start()]
+    tokens = text.split(" ")
+    while len(tokens) > 1 and _bare(tokens[0]) in LEADING_FORMS:
+        tokens.pop(0)
+    while len(tokens) > 1 and (_bare(tokens[-1]) in TRAILING_FORMS or not _bare(tokens[-1])):
+        tokens.pop()
+    # "CO.,LTD." / "INC.," glued to the last word: "LINES, INC." leaves "LINES,"
+    return " ".join(tokens).strip(" ,;&-") or text
 
 
 def _digits(key: str) -> str:
@@ -166,7 +199,6 @@ def canonical_names(
                 spellings[n],  # the most used spelling
                 key_use[keys[n]],  # else one written like most others
                 "C/O" not in n.upper(),
-                bool(re.match(r"(PT|CV|UD)\b", n.upper())),  # else the formal "PT ..." form
                 -len(n),
             ),
         )
