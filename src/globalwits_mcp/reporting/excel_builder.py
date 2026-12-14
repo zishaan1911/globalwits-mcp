@@ -14,7 +14,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 from pydantic import BaseModel, Field
 
-from globalwits_mcp.reporting import price_sheets
+from globalwits_mcp.reporting import companies, price_sheets
 from globalwits_mcp.reporting.insights import InsightReport
 from globalwits_mcp.scraper.models import SearchQuery, ShipmentRecord
 
@@ -109,6 +109,10 @@ def _safe_sheet_title(name: str, existing: set[str]) -> str:
 
 
 def _records_to_df(records: list[ShipmentRecord]) -> pd.DataFrame:
+    # One name per company, however each shipment spells it ("PT. APP TIMBER" / "APP TIMBER").
+    canon = companies.normalize_companies(
+        {"buyers": [r.importer or "" for r in records], "suppliers": [r.exporter or "" for r in records]}
+    )
     rows = []
     for r in records:
         rows.append(
@@ -118,8 +122,10 @@ def _records_to_df(records: list[ShipmentRecord]) -> pd.DataFrame:
                 "HS Code": r.hs_code or "Unknown",
                 "Species": r.species or "Unspecified Timber",
                 "Product Description": r.product_desc,
-                "Purchaser": r.importer or "Unknown",
-                "Supplier": r.exporter or "Unknown",
+                "Purchaser": canon["buyers"].get(r.importer or "", "Unknown"),
+                "Supplier": canon["suppliers"].get(r.exporter or "", "Unknown"),
+                "Purchaser (as recorded)": r.importer or "",
+                "Supplier (as recorded)": r.exporter or "",
                 "Origin Country": r.origin_country or "Unknown",
                 "Destination Country": r.destination_country or "Unknown",
                 "Origin Port": r.origin_port,
