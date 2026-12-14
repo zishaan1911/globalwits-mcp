@@ -125,9 +125,9 @@ interface JobInfo {
 
 const ALL_OUTPUT_VIEWS: { id: string; label: string }[] = [
   { id: "summary", label: "Summary" },
-  { id: "by_customer", label: "By Customer (price/m³)" },
-  { id: "by_supplier", label: "By Supplier (price/m³)" },
-  { id: "by_species", label: "By Species (price range)" },
+  { id: "by_customer", label: "By Customer" },
+  { id: "by_supplier", label: "By Supplier" },
+  { id: "by_species", label: "Price Guide" },
   { id: "monthly", label: "Monthly" },
   { id: "shipments", label: "Shipments" },
   { id: "executive_summary", label: "Old: Executive Summary" },
