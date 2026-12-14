@@ -102,7 +102,7 @@ PRODUCT_KEYWORDS: list[tuple[str, str]] = [
 ]
 FORM_KEYWORDS: list[tuple[str, str]] = [
     (r"\bUN-?EDGED\b|\bBOULES?\b", "unedged"),
-    (r"\bSQUARE[- ]EDGED\b|\bEDGED\b|\bS/E\b", "edged"),
+    (r"\bSQUARE[- ]EDGED\b|(?<!UN-)(?<!UN )\bEDGED\b|\bS/E\b", "edged"),
     (r"\bKILN[- ]DRI?E?D\b|\bKD\b", "KD"),
     (r"\bAIR[- ]DR\w*\b|\bAD\b", "AD"),
     (r"\bGREEN\b|\bFRESH SAWN\b", "green"),
@@ -136,7 +136,8 @@ _DECIMAL_COMMA = re.compile(r"(\d+),\s?(\d+)")
 
 @dataclass(frozen=True)
 class Spec:
-    product: str
+    product: str  # base product: "Sawn timber", "Veneer", "Logs", "Decking" ...
+    form: str  # e.g. "unedged, KD"; "" when the description gives none
     grade: str
     thickness: str
     volume_m3: float | None
@@ -161,6 +162,14 @@ SAWN_REFINEMENTS = {"Decking", "Flooring", "Mouldings", "Laminated / finger-join
 
 
 def product_type(desc: str, hs_code: str) -> str:
+    """Product with its form, e.g. "Sawn timber (unedged, KD)"."""
+    base, forms = product_and_form(desc, hs_code)
+    if base in ("Sawn timber", "Decking", "Flooring", "Mouldings") and forms:
+        return f"{base} ({', '.join(forms[:2])})"
+    return base
+
+
+def product_and_form(desc: str, hs_code: str) -> tuple[str, list[str]]:
     """The HS heading decides the broad type; keywords refine sawn timber or fill in a missing HS code."""
     text = _upper(desc)
     base = PRODUCT_BY_HS4.get((hs_code or "")[:4], "")
@@ -174,9 +183,9 @@ def product_type(desc: str, hs_code: str) -> str:
     for pattern, label in FORM_KEYWORDS:
         if re.search(pattern, text) and label not in forms:
             forms.append(label)
-    if base in ("Sawn timber", "Decking", "Flooring", "Mouldings") and forms:
-        return f"{base} ({', '.join(forms[:2])})"
-    return base
+    if base in ("Logs", "Veneer", "Plywood / LVL", "Particleboard / OSB", "Fibreboard / MDF"):
+        forms = [f for f in forms if f in ("KD", "AD", "green")] if base == "Logs" else []
+    return base, forms
 
 
 def grade_of(desc: str) -> str:
@@ -205,6 +214,11 @@ def thickness_of(desc: str, product: str = "") -> str:
     if m and 3 <= int(m.group(1)) <= 16:
         q = int(m.group(1))
         return f'{q}/4" ({q * 25.4 / 4:.0f} mm)'
+    # Veneer in fractions of an inch: "1/42 X 50 X 99 MM" is 1/42" thick
+    m = re.search(r"(?<![\d/])1\s*/\s*(\d{2,3})(?![\d/])", text)
+    if m and 8 <= int(m.group(1)) <= 120:
+        d = int(m.group(1))
+        return f'1/{d}" ({25.4 / d:.2f} mm)'
     # Dimensions "26 X 150 MM" / "26MM X 150MM": the first figure is the thickness
     m = re.search(r"\b(\d{1,3}(?:[.,]\d+)?)\s*(?:MM)?\s*[X*]\s*\d{1,4}(?:[.,]\d+)?\s*(?:MM)?(?:\s*[X*]\s*\d+)?\s*MM\b", text)
     if m:
@@ -213,7 +227,7 @@ def thickness_of(desc: str, product: str = "") -> str:
             return _mm(value)
     # A lone "54 MM" (but not tariff wording such as "THICKNESS NOT EXCEEDING 6 MM")
     for m in re.finditer(r"\b(\d{1,3}(?:[.,]\d+)?)\s*MM\b", text):
-        if re.search(r"(?:INFERIOR|MENOR|LESS THAN|NOT EXCEEDING|EXCEEDING|<|>)\s*(?:A|TO)?\s*$", text[: m.start()]):
+        if re.search(r"(?:INFERIOR|MENOR|IGUAL|EQUAL|LESS THAN|NOT EXCEEDING|EXCEEDING|UP|MAX\.?|<|>|≤)\s*(?:A|TO)?\s*$", text[: m.start()]):
             continue
         value = float(m.group(1).replace(",", "."))
         if 0.3 <= value <= 200:
@@ -305,7 +319,7 @@ def volume_from_dimensions(
 
 def spec_for(record: ShipmentRecord) -> Spec:
     desc = record.product_desc or ""
-    product = product_type(desc, record.hs_code)
+    product, forms = product_and_form(desc, record.hs_code)
     density = density_for(record.species, product)
     unit = (record.quantity_unit or "").strip().upper()
 
@@ -331,6 +345,7 @@ def spec_for(record: ShipmentRecord) -> Spec:
 
     return Spec(
         product=product,
+        form=", ".join(forms[:2]),
         grade=grade_of(desc),
         thickness=thickness,
         volume_m3=round(volume, 4) if volume else None,
