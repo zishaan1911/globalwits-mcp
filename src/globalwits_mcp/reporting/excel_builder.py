@@ -385,6 +385,7 @@ def _build_insights_sheet(ws: Worksheet, ins: InsightReport, title: str) -> None
     if ins.brief:
         writer = {
             "host": "Antigravity's model",
+            "agy": "Antigravity (agy CLI)",
             "agent": "the Antigravity agent",
         }.get(ins.brief.provider, f"{ins.brief.provider} ({ins.brief.model})")
         note = f"AI brief written by {writer} from the computed findings below. Verify before acting."
