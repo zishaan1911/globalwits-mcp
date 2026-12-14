@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import json
 import os
 import re
@@ -132,6 +134,10 @@ def fallback_classify_species(hs_code: str, product_desc: str) -> str:
     return "Unspecified Timber"
 
 
+# Batches sent at once (each agy call takes several seconds)
+LLM_PARALLEL_BATCHES = 3
+
+
 async def _classify_batch(items: dict[str, dict[str, str]]) -> dict[str, str]:
     parsed = await llm_json(LLM_SYSTEM_PROMPT, "Items to classify:\n" + json.dumps(items, ensure_ascii=False), timeout_s=45.0)
     return {str(k): str(v).strip() for k, v in parsed.items()}
@@ -171,22 +177,30 @@ async def classify_records_species(
 
     if uncached_keys and use_llm and llm:
         provider = llm
-        for i in range(0, len(uncached_keys), batch_size):
-            batch_keys = uncached_keys[i : i + batch_size]
+        gate = asyncio.Semaphore(LLM_PARALLEL_BATCHES)
+
+        async def run_batch(batch_keys: list[str]) -> int:
             batch_payload = {
                 str(idx): {"hs_code": unique_pairs[k][0], "product_desc": unique_pairs[k][1]}
                 for idx, k in enumerate(batch_keys)
             }
-            try:
-                results = await _classify_batch(batch_payload)
-                for idx, k in enumerate(batch_keys):
-                    species = results.get(str(idx))
-                    if species:
-                        cache[k] = species
-                        llm_classified += 1
-            except Exception:
-                # Gracefully fall back for this batch so report generation never crashes
-                pass
+            async with gate:
+                try:
+                    results = await _classify_batch(batch_payload)
+                except Exception:
+                    return 0  # this batch falls back to keywords, so a report never fails here
+            done = 0
+            for idx, k in enumerate(batch_keys):
+                species = results.get(str(idx))
+                if species:
+                    cache[k] = species
+                    done += 1
+            return done
+
+        counts = await asyncio.gather(
+            *(run_batch(uncached_keys[i : i + batch_size]) for i in range(0, len(uncached_keys), batch_size))
+        )
+        llm_classified = sum(counts)
 
     # Fill any remaining uncached entries with deterministic HS + keyword fallback
     for k in uncached_keys:
