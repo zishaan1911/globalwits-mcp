@@ -38,6 +38,7 @@ from globalwits_mcp.reporting.insights import BRIEF_SYSTEM_PROMPT, InsightReport
 from globalwits_mcp.reporting.llm import llm_model, llm_provider, register_host_session
 from globalwits_mcp.reporting.hs_catalog import load_hs_catalog
 from globalwits_mcp.reporting.species_classifier import classify_records_species
+from globalwits_mcp.reporting.trade_store import TradeStore, fetch_with_store
 from globalwits_mcp.reporting.templates import (
     ReportTemplate,
     expand_template_queries,
@@ -857,6 +858,8 @@ async def _run_generate_report_impl(
     do_classify = classify_species
     do_insights = ai_insights
     row_limit: int | None = limit
+    reuse_saved = False
+    store_stats: list[dict[str, Any]] = []
 
     async def _insights_for(label: str, recs: list[ShipmentRecord], q: SearchQuery | None) -> InsightReport | None:
         if not do_insights:
@@ -953,6 +956,7 @@ async def _run_generate_report_impl(
         do_classify = tmpl.classify_species and classify_species
         do_insights = tmpl.ai_insights and ai_insights
         row_limit = tmpl.limit
+        reuse_saved = tmpl.reuse_saved_data
         slices_to_run = expand_template_queries(tmpl)
     else:
         try:
@@ -1030,7 +1034,16 @@ async def _run_generate_report_impl(
                 search_kwargs["on_progress"] = lambda m, sp=slice_prefix: progress_cb(f"{sp} · {m}")
             if show_browser:
                 search_kwargs["headless"] = False
-            recs = await client.search_shipments(q, **search_kwargs)
+            if reuse_saved:
+                recs, stats = await fetch_with_store(
+                    TradeStore(cfg.state_dir / "trade_store"),
+                    q,
+                    lambda fq, kw=search_kwargs: client.search_shipments(fq, **kw),
+                    progress=(lambda m, sp=slice_prefix: progress_cb(f"{sp} · {m}")) if progress_cb else None,
+                )
+                store_stats.append({"slice": label, **stats})
+            else:
+                recs = await client.search_shipments(q, **search_kwargs)
         except SessionExpiredError as exc:
             return _session_expired_payload(exc)
         except RateLimitedError as exc:
@@ -1099,8 +1112,11 @@ async def _run_generate_report_impl(
         )
         summaries.append(s.model_dump(mode="json"))
 
+    extra: dict[str, Any] = {"saved_data": store_stats} if store_stats else {}
     if len(summaries) == 1:
-        return _with_brief_request({"ok": True, "summary": summaries[0], "species_classification": species_stats})
+        return _with_brief_request(
+            {"ok": True, "summary": summaries[0], "species_classification": species_stats, **extra}
+        )
     return _with_brief_request(
         {
             "ok": True,
@@ -1108,6 +1124,7 @@ async def _run_generate_report_impl(
             "count": len(summaries),
             "summaries": summaries,
             "species_classification": species_stats,
+            **extra,
         }
     )
 
