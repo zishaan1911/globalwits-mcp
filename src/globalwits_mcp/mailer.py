@@ -146,10 +146,6 @@ def compose_report_email(
     for s in summaries:
         label = s.get("title", "Report")
         stats = f"{_fmt_int(s.get('total_shipments'))} shipments, {_fmt_money(s.get('total_value_usd'))}"
-        if s.get("total_volume_m3"):
-            stats += f", {_fmt_int(s.get('total_volume_m3'))} m³"
-        if s.get("avg_price_per_m3"):
-            stats += f", average {_fmt_money(s.get('avg_price_per_m3'))}/m³"
         stats += f", {_fmt_int(s.get('unique_buyers'))} customers, {_fmt_int(s.get('unique_suppliers'))} suppliers"
         text_lines += [label, f"  {s.get('date_range', '')}", f"  {stats}"]
         html_parts.append(
