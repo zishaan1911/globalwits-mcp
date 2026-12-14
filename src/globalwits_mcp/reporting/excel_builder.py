@@ -9,42 +9,48 @@ from pathlib import Path
 import pandas as pd
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, LineChart, Reference
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 from pydantic import BaseModel, Field
 
+from globalwits_mcp.reporting import price_sheets
 from globalwits_mcp.reporting.insights import InsightReport
 from globalwits_mcp.scraper.models import SearchQuery, ShipmentRecord
 
-# Visual theme palette (executive navy + subtle slate zebra striping)
-NAVY = "1B365D"
-SLATE_HEADER = "2C5282"
-ZEBRA_FILL = "F4F7FA"
-ACCENT_FILL = "EBF3FA"
-BORDER_COLOR = "D0D7DE"
+# APP Timber palette and shared cell styles (see theme.py)
+from globalwits_mcp.reporting.theme import (
+    BORDER_CELL,
+    FILL_HEADER,
+    FILL_TITLE,
+    FILL_TOTAL,
+    FILL_ZEBRA,
+    FMT_DATE,
+    FMT_INT,
+    FMT_PCT,
+    FMT_USD,
+    FONT_BODY,
+    FONT_BOLD,
+    FONT_HEADER,
+    FONT_SECTION,
+    FONT_SUBTITLE,
+    FONT_TITLE,
+)
 
-FONT_TITLE = Font(name="Calibri", size=16, bold=True, color="FFFFFF")
-FONT_SUBTITLE = Font(name="Calibri", size=10, italic=True, color="E2E8F0")
-FONT_SECTION = Font(name="Calibri", size=12, bold=True, color=NAVY)
-FONT_HEADER = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-FONT_BODY = Font(name="Calibri", size=10, color="1F2937")
-FONT_BOLD = Font(name="Calibri", size=10, bold=True, color="1F2937")
-
-FILL_TITLE = PatternFill(start_color=NAVY, end_color=NAVY, fill_type="solid")
-FILL_HEADER = PatternFill(start_color=SLATE_HEADER, end_color=SLATE_HEADER, fill_type="solid")
-FILL_ZEBRA = PatternFill(start_color=ZEBRA_FILL, end_color=ZEBRA_FILL, fill_type="solid")
-FILL_TOTAL = PatternFill(start_color=ACCENT_FILL, end_color=ACCENT_FILL, fill_type="solid")
-
-THIN_SIDE = Side(style="thin", color=BORDER_COLOR)
-BORDER_CELL = Border(left=THIN_SIDE, right=THIN_SIDE, top=THIN_SIDE, bottom=THIN_SIDE)
-
-FMT_INT = "#,##0"
-FMT_USD = "$#,##0.00"
-FMT_PCT = "0.0%"
-FMT_DATE = "yyyy-mm-dd"
-
+# The simple, price-per-m³ layout. Each view is one sheet; "monthly" is skipped when the data
+# covers a single month.
 DEFAULT_VIEWS: list[str] = [
+    "summary",
+    "by_customer",
+    "by_supplier",
+    "by_species",
+    "monthly",
+    "shipments",
+]
+
+# The earlier detailed layout. Its views still work when asked for by name; a template that lists
+# exactly this old default set gets the new default instead.
+LEGACY_DEFAULT_VIEWS: list[str] = [
     "executive_summary",
     "purchaser_supplier",
     "purchaser_species",
@@ -52,6 +58,18 @@ DEFAULT_VIEWS: list[str] = [
     "monthly_trend",
     "raw_data",
 ]
+
+ALL_VIEWS: list[str] = DEFAULT_VIEWS + LEGACY_DEFAULT_VIEWS + ["geography_ports"]
+
+
+def resolve_views(views: list[str] | None) -> list[str]:
+    """The views to build: the default when none are given or the old default set is given."""
+    if not views:
+        return list(DEFAULT_VIEWS)
+    normalized = [v.strip().lower() for v in views if v and v.strip()]
+    if set(normalized) == set(LEGACY_DEFAULT_VIEWS):
+        return list(DEFAULT_VIEWS)
+    return normalized or list(DEFAULT_VIEWS)
 
 
 class ReportSummary(BaseModel):
@@ -67,6 +85,8 @@ class ReportSummary(BaseModel):
     unique_suppliers: int
     unique_species: int = 0
     unique_hs_codes: int
+    total_volume_m3: float = 0.0
+    avg_price_per_m3: float | None = None
     date_range: str
     sheets: list[str] = Field(default_factory=list)
     insights: list[str] = Field(default_factory=list, description="Top computed findings")
@@ -109,6 +129,7 @@ def _records_to_df(records: list[ShipmentRecord]) -> pd.DataFrame:
                 "Weight (kg)": r.weight_kg if r.weight_kg is not None else 0.0,
                 "Value (USD)": r.value_usd if r.value_usd is not None else 0.0,
                 "Bill of Lading": r.bill_of_lading,
+                **price_sheets.spec_columns(r),
             }
         )
     return pd.DataFrame(rows)
@@ -708,12 +729,38 @@ def _append_views_to_workbook(
             return ws
         return wb.create_sheet(title=safe)
 
-    normalized = [v.strip().lower() for v in views]
-    if insights is not None and "executive_summary" not in normalized:
+    normalized = resolve_views(views)
+    if insights is not None and not {"executive_summary", "summary"} & set(normalized):
         _build_insights_sheet(_next_sheet("AI Insights"), insights, title)
 
+    subtitle = _format_filter_subtitle(query, generated_at, date_range_str)
     for v in normalized:
-        if v == "executive_summary":
+        if v == "summary":
+            ws = _next_sheet("Summary")
+            price_sheets.build_summary(ws, df, title, subtitle, insights)
+            price_sheets.style_tab(ws)
+            if insights is not None:
+                _build_insights_sheet(_next_sheet("AI Insights"), insights, title)
+        elif v == "by_customer":
+            ws = _next_sheet("By Customer")
+            price_sheets.build_grouped(ws, df, "Purchaser", "Supplier", f"{title} — by customer", subtitle)
+            price_sheets.style_tab(ws)
+        elif v == "by_supplier":
+            ws = _next_sheet("By Supplier")
+            price_sheets.build_grouped(ws, df, "Supplier", "Purchaser", f"{title} — by supplier", subtitle)
+            price_sheets.style_tab(ws)
+        elif v == "by_species":
+            ws = _next_sheet("By Species")
+            price_sheets.build_species(ws, df, f"{title} — price by species and spec", subtitle)
+            price_sheets.style_tab(ws)
+        elif v == "monthly":
+            if len(price_sheets.months_in(df)) >= 2:
+                ws = _next_sheet("Monthly")
+                price_sheets.build_monthly(ws, df, f"{title} — by month", subtitle)
+                price_sheets.style_tab(ws)
+        elif v == "shipments":
+            price_sheets.build_shipments(_next_sheet("Shipments"), df)
+        elif v == "executive_summary":
             _build_summary_sheet(_next_sheet("Executive Summary"), df, title, query, generated_at, date_range_str, insights)
             if insights is not None:
                 _build_insights_sheet(_next_sheet("AI Insights"), insights, title)
@@ -774,7 +821,7 @@ def build_excel_report(
     df = _records_to_df(records)
     generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     date_range_str = _compute_date_range(records, query)
-    views = output_views or list(DEFAULT_VIEWS)
+    views = resolve_views(output_views)
 
     wb = Workbook()
     _append_views_to_workbook(
@@ -802,10 +849,20 @@ def build_excel_report(
         unique_suppliers=int(df["Supplier"].nunique()) if not df.empty else 0,
         unique_species=int(df["Species"].nunique()) if not df.empty else 0,
         unique_hs_codes=int(df["HS Code"].nunique()) if not df.empty else 0,
+        **_volume_summary_fields(df),
         date_range=date_range_str,
         sheets=list(wb.sheetnames),
         **_insight_summary_fields(insights),
     )
+
+
+def _volume_summary_fields(df: pd.DataFrame) -> dict:
+    totals = price_sheets.report_totals(df)
+    price = totals["price"]
+    return {
+        "total_volume_m3": round(float(totals["volume"]), 2),
+        "avg_price_per_m3": round(float(price), 2) if price else None,
+    }
 
 
 def _insight_summary_fields(insights: InsightReport | None) -> dict:
@@ -829,7 +886,7 @@ def build_multi_slice_workbook(
     """Combine multiple country slices (e.g. ID, MY, TH, VN) into one workbook with prefixed tabs."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
     generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    views = output_views or list(DEFAULT_VIEWS)
+    views = resolve_views(output_views)
 
     all_records = [r for _, recs, _ in slices for r in recs]
     all_df = _records_to_df(all_records)
@@ -869,6 +926,7 @@ def build_multi_slice_workbook(
         unique_suppliers=int(all_df["Supplier"].nunique()) if not all_df.empty else 0,
         unique_species=int(all_df["Species"].nunique()) if not all_df.empty else 0,
         unique_hs_codes=int(all_df["HS Code"].nunique()) if not all_df.empty else 0,
+        **_volume_summary_fields(all_df),
         date_range=date_range_str,
         sheets=list(wb.sheetnames),
     )

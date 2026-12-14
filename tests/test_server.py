@@ -223,8 +223,9 @@ async def test_mcp_app_ui_resource_and_app_tools(tmp_path: Path) -> None:
         )
         prev_res = globalwits_app_preview_report(str(wb_path))
         assert prev_res["ok"] is True
-        assert "Purchaser x Supplier" in prev_res["sheets"]
-        assert "Purchaser x Species" in prev_res["sheets"]
+        assert "By Customer" in prev_res["sheets"]
+        assert "Shipments" in prev_res["sheets"]
+        assert prev_res["sheets"]["By Customer"]["headers"][:2] == ["Customer", "Species"]
         # Formulas written by the builder come back as numbers, not "=SUM(...)" text
         for sheet in prev_res["sheets"].values():
             for row in sheet["rows"]:

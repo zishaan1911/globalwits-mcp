@@ -93,14 +93,14 @@ def test_workbook_gets_insights_sheet_and_summary_fields(tmp_path: Path) -> None
     ins.brief_status = "pending_agent"
     out = tmp_path / "r.xlsx"
     summary = build_excel_report(_records(), out, title="Oak", insights=ins)
-    assert summary.sheets[:2] == ["Executive Summary", "AI Insights"]
+    assert summary.sheets[:2] == ["Summary", "AI Insights"]
     assert summary.insights and summary.ai_status == "pending_agent"
     wb = load_workbook(out)
     values = [c for row in wb["AI Insights"].iter_rows(values_only=True) for c in row if c]
     assert "Key findings" in values
     assert any(isinstance(v, str) and "Antigravity agent" in v for v in values)
-    exec_vals = [c for row in wb["Executive Summary"].iter_rows(values_only=True) for c in row if c]
-    assert "Key Insights" in exec_vals
+    exec_vals = [c for row in wb["Summary"].iter_rows(values_only=True) for c in row if c]
+    assert "Key insights" in exec_vals
 
 
 def test_delete_and_restore_templates(tmp_path: Path) -> None:
@@ -288,7 +288,7 @@ async def test_agent_writes_and_saves_brief_without_any_api_key(tmp_path: Path) 
         vals = [c for row in wb["AI Insights"].iter_rows(values_only=True) for c in row if isinstance(c, str)]
         assert any("Buyer 2 leads." in v for v in vals)
         assert any("written by the Antigravity agent" in v for v in vals)
-        assert wb["Executive Summary"]._charts  # rebuilt from inputs, so charts survive
+        assert wb["Summary"]._charts  # rebuilt from inputs, so charts survive
         assert globalwits_save_ai_brief(str(tmp_path / "x.xlsx"), ["a"], [], [], [])["error_code"] == "FILE_NOT_FOUND"
 
 

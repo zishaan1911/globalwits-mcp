@@ -61,7 +61,7 @@ def _sample_records() -> list[ShipmentRecord]:
     ]
 
 
-def test_build_excel_report_sheets_formulas_and_charts(tmp_path: Path) -> None:
+def test_default_layout_is_price_per_m3(tmp_path: Path) -> None:
     out_file = tmp_path / "test_report.xlsx"
     query = SearchQuery(hs_codes=["440791", "440792", "440795"], destination_countries=["INDONESIA"])
 
@@ -78,35 +78,89 @@ def test_build_excel_report_sheets_formulas_and_charts(tmp_path: Path) -> None:
     assert summary.unique_buyers == 2
     assert summary.unique_suppliers == 2
     assert summary.unique_species == 3
-    assert summary.sheets == [
-        "Executive Summary",
-        "Purchaser x Supplier",
-        "Purchaser x Species",
-        "Supplier x Purchaser",
-        "Monthly Trend",
-        "Raw Data",
-    ]
+    assert summary.total_volume_m3 == 240.0
+    assert summary.avg_price_per_m3 == 837.5  # 201,000 / 240 m³
+    assert summary.sheets == ["Summary", "By Customer", "By Supplier", "By Species", "Monthly", "Shipments"]
 
-    wb = load_workbook(str(out_file), data_only=False)
+    wb = load_workbook(str(out_file))
     assert wb.sheetnames == summary.sheets
 
-    # Executive Summary KPIs + chart
+    ws_summary = wb["Summary"]
+    assert ws_summary["A1"].value == "EU Sawn Timber to SEA (ID)"
+    assert ws_summary["A5"].value == 3  # shipments
+    assert ws_summary["B5"].value == 201000.0  # total value
+    assert ws_summary["A8"].value == 837.5  # average price per m³
+    assert ws_summary["B8"].value == 2  # customers
+    assert len(ws_summary._charts) == 1
+
+    # By Customer: a group row per customer (largest first), then one row per spec + supplier.
+    ws = wb["By Customer"]
+    headers = [c.value for c in ws[4]]
+    assert headers[:6] == ["Customer", "Species", "Product", "Grade", "Thickness", "Supplier"]
+    assert "Price (USD/m³)" in headers and "Unit price (as declared)" in headers
+    price_col = headers.index("Price (USD/m³)") + 1
+    assert ws.cell(row=5, column=1).value == "PT Timber Indo"
+    assert ws.cell(row=5, column=price_col).value == (85000 + 62000) / 180
+    assert ws.row_dimensions[5].outline_level == 0
+    assert ws.row_dimensions[6].outline_level == 1
+    detail = {ws.cell(row=r, column=2).value: ws.cell(row=r, column=price_col).value for r in (6, 7)}
+    assert detail == {"Oak": 850.0, "Beech": 775.0}
+    assert ws.cell(row=6, column=headers.index("Unit price (as declared)") + 1).value in ("$850.00 / CBM", "$775.00 / CBM")
+    assert ws.cell(row=ws.max_row, column=1).value == "Grand total"
+
+    ws_species = wb["By Species"]
+    assert ws_species.cell(row=5, column=1).value == "Oak"
+
+    ws_monthly = wb["Monthly"]
+    assert [c.value for c in ws_monthly[5]][:5] == ["Customer", "Species", "Sep 2026", "Oct 2026", "Nov 2026"]
+
+    ws_ship = wb["Shipments"]
+    ship_headers = [c.value for c in ws_ship[1]]
+    assert ship_headers[:4] == ["Date", "Customer", "Supplier", "Species"]
+    assert ws_ship.max_row == 4
+    assert ws_ship.auto_filter.ref.startswith("A1:")
+
+
+def test_monthly_sheet_skipped_for_one_month(tmp_path: Path) -> None:
+    recs = [r.model_copy(update={"shipment_date": date(2026, 11, 3)}) for r in _sample_records()]
+    summary = build_excel_report(records=recs, output_path=tmp_path / "one_month.xlsx")
+    assert "Monthly" not in summary.sheets
+    assert summary.sheets[:2] == ["Summary", "By Customer"]
+
+
+def test_old_default_view_list_gets_new_layout(tmp_path: Path) -> None:
+    old_default = ["executive_summary", "purchaser_supplier", "purchaser_species",
+                   "supplier_purchaser", "monthly_trend", "raw_data"]
+    summary = build_excel_report(_sample_records(), tmp_path / "old.xlsx", output_views=old_default)
+    assert summary.sheets[0] == "Summary"
+
+
+def test_legacy_views_still_available(tmp_path: Path) -> None:
+    out_file = tmp_path / "legacy.xlsx"
+    summary = build_excel_report(
+        records=_sample_records(),
+        output_path=out_file,
+        title="EU Sawn Timber to SEA (ID)",
+        output_views=["executive_summary", "purchaser_species", "raw_data"],
+    )
+    assert summary.sheets == ["Executive Summary", "Purchaser x Species", "Raw Data"]
+    wb = load_workbook(str(out_file))
     ws_summary = wb["Executive Summary"]
     assert ws_summary["A1"].value == "EU Sawn Timber to SEA (ID)"
     assert ws_summary["B6"].value == 3
     assert ws_summary["B7"].value == 201000.0
-    assert len(ws_summary._charts) == 1
-
-    # Purchaser x Species view has Share % formula and Top Species bar chart
     ws_ps = wb["Purchaser x Species"]
     assert str(ws_ps["D4"].value).startswith("=IF(")
-    assert len(ws_ps._charts) == 1
-
-    # Raw Data includes Species column and autofilter
     ws_raw = wb["Raw Data"]
     assert ws_raw["C1"].value == "Species"
-    assert ws_raw.max_row == 4
     assert ws_raw.auto_filter.ref == "A1:O4"
+
+
+def test_empty_report_builds(tmp_path: Path) -> None:
+    summary = build_excel_report(records=[], output_path=tmp_path / "empty.xlsx")
+    assert summary.total_shipments == 0
+    assert summary.total_volume_m3 == 0.0
+    assert summary.avg_price_per_m3 is None
 
 
 def test_build_multi_slice_single_workbook(tmp_path: Path) -> None:
