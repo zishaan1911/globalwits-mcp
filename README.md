@@ -94,29 +94,41 @@ Exposed MCP tools:
 - `globalwits_list_reports`, `globalwits_list_hs_catalog`, `globalwits_list_country_groups`
 
 ### What a report contains
-Workbooks use the APP Timber colours and lead with **price per m³**, the figure buyers review:
+Workbooks use the APP Timber colours. Each product family (sawn timber, veneer, logs, panels,
+other) gets its own sheets, because products are never added together:
 
 | Sheet | What it answers |
 |---|---|
-| **Summary** | Shipments, value, volume, average USD/m³, top customers, price by species |
-| **By Customer** | Each customer, then each species it bought, then one row per product / grade / thickness / supplier, with volume, value, USD/m³ and the unit price as declared. Collapsible like a pivot (1 / 2 / 3 above the row numbers), with a **Species drop-down** on the header and a "Total of rows shown" line that follows the filter |
+| **Summary** | Shipments, value, customers and suppliers; each product with its species, value, share and volume; top 10 customers and suppliers |
+| **By Customer** | Customers A–Z, each with its totals (volume, value), then one row per specification (species, origin, grade, thickness, form) and supplier with its price. Collapsible like a pivot (1 / 2 above the row numbers), with drop-downs on the text columns |
 | **By Supplier** | The same, grouped by supplier |
-| **By Species** | Average, lowest and highest USD/m³ per species and spec, to check a price against the market |
-| **Monthly** | Customer × month value and USD/m³ (only when the data spans two or more months) |
+| **Price Guide** | What the market paid per specification: shipments, volume, value, average, lowest and highest price |
+| **Monthly** | Value by customer and month, then price by specification and month (only when the data spans two or more months) |
 | **Shipments** | Every shipment with the computed columns, filterable |
+
+With more than one product family the sheets are named per family ("Sawn - By Customer",
+"Veneer - Price Guide" ...). Spec columns that are empty for the whole sheet are left out.
+
+Prices are shown only on comparable rows: one species, origin, grade, thickness and form.
+Customer, supplier and species rows carry totals only, since an average across different specs
+means nothing. Logs, sawn timber and panels are priced per m³; veneer and other products per
+declared unit (m², piece, ton ...). The Summary's total volume counts solid wood only.
 
 Volume comes from the declared quantity when it is in m³, else the m³ written in the description
 (Indonesian decimal commas such as `27, 9530 M3` are handled), else piece size × count (or m² ×
 thickness), else it is estimated from the net weight with a typical density for the species. The
-"Volume from" column says which; estimated prices are shown in grey italics. Grade and thickness
-are read from the customs description and stay blank when it does not state them.
+Shipments sheet's "Volume from" column says which; prices that rely on an estimate are in grey
+italics, and a price outside 50–50,000 USD/m³ is flagged instead of shown. Grade, thickness and
+form are read from the customs description and stay blank when it does not state them. Generic oak
+from a European origin is reported as European Oak.
 
-Customer and supplier names are merged across spellings: legal forms (PT, CV, GmbH, Ltd, A/S,
-S.A. de C.V. ...), punctuation and spacing are ignored ("PT. APP TIMBER", "APP TIMBER" and
-"AP/P TIMBER" are one company), "C/O <agent>" and "<forwarder> AS NVOCC FOR <company>" count as
-the company itself, and near-identical names (small typos) are joined. The Shipments sheet keeps
-each name as recorded. For anything else, list the spellings in `configs/company_aliases.yaml`
-(that file can also keep two similar-looking companies apart).
+Customers and suppliers are listed A–Z under one name each, with legal forms (PT, CV, GmbH, Ltd,
+A/S, S.A. de C.V. ...) dropped. Spellings are merged: legal forms, punctuation and spacing are
+ignored ("PT. APP TIMBER", "APP TIMBER" and "AP/P TIMBER" are one company), German spellings match
+(HÄBERLEIN, HAEBERLEIN), "C/O <agent>" and "<forwarder> AS NVOCC FOR <company>" count as the
+company itself, and near-identical names (small typos) are joined. The Shipments sheet keeps each
+name as recorded. For anything else, list the spellings in `configs/company_aliases.yaml` (that
+file can also keep two similar-looking companies apart).
 
 The earlier layout (`executive_summary`, `purchaser_supplier`, `purchaser_species`,
 `supplier_purchaser`, `monthly_trend`, `geography_ports`, `raw_data`) can still be chosen per
