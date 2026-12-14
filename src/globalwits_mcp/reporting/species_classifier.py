@@ -211,3 +211,21 @@ async def classify_records_species(
         "fallback_classified": fallback_classified,
         "provider": provider,
     }
+
+
+# Generic "Oak" shipped from Europe is European oak (Quercus robur / petraea). From North America
+# it could be red or white oak, so it stays "Oak" there.
+EUROPEAN_COUNTRIES = {
+    "ALBANIA", "AUSTRIA", "BELARUS", "BELGIUM", "BOSNIA AND HERZEGOVINA", "BOSNIA & HERZEGOVINA", "BULGARIA",
+    "CROATIA", "CZECH REPUBLIC", "CZECHIA", "DENMARK", "ESTONIA", "FINLAND", "FRANCE", "GERMANY", "GREECE",
+    "HUNGARY", "IRELAND", "ITALY", "LATVIA", "LITHUANIA", "LUXEMBOURG", "MOLDOVA", "MONTENEGRO",
+    "NETHERLANDS", "NORTH MACEDONIA", "NORWAY", "POLAND", "PORTUGAL", "ROMANIA", "SERBIA", "SLOVAKIA",
+    "SLOVENIA", "SPAIN", "SWEDEN", "SWITZERLAND", "UKRAINE", "UNITED KINGDOM",
+}
+
+
+def refine_species_by_origin(species: str, origin_country: str) -> str:
+    """Make a generic species specific where the origin settles it ("Oak" from France -> "European Oak")."""
+    if species == "Oak" and (origin_country or "").strip().upper() in EUROPEAN_COUNTRIES:
+        return "European Oak"
+    return species
