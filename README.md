@@ -93,8 +93,30 @@ Exposed MCP tools:
 - `globalwits_list_templates`, `globalwits_delete_templates`, `globalwits_restore_templates`
 - `globalwits_list_reports`, `globalwits_list_hs_catalog`, `globalwits_list_country_groups`
 
+### What a report contains
+Workbooks use the APP Timber colours and lead with **price per m³**, the figure buyers review:
+
+| Sheet | What it answers |
+|---|---|
+| **Summary** | Shipments, value, volume, average USD/m³, top customers, price by species |
+| **By Customer** | Each customer (collapsible, like a pivot), then one row per species / product / grade / thickness / supplier, with volume, value, USD/m³ and the unit price as declared |
+| **By Supplier** | The same, grouped by supplier |
+| **By Species** | Average, lowest and highest USD/m³ per species and spec, to check a price against the market |
+| **Monthly** | Customer × month value and USD/m³ (only when the data spans two or more months) |
+| **Shipments** | Every shipment with the computed columns, filterable |
+
+Volume comes from the declared quantity when it is in m³, else the m³ written in the description
+(Indonesian decimal commas such as `27, 9530 M3` are handled), else piece size × count (or m² ×
+thickness), else it is estimated from the net weight with a typical density for the species. The
+"Volume from" column says which; estimated prices are shown in grey italics. Grade and thickness
+are read from the customs description and stay blank when it does not state them.
+
+The earlier layout (`executive_summary`, `purchaser_supplier`, `purchaser_species`,
+`supplier_purchaser`, `monthly_trend`, `geography_ports`, `raw_data`) can still be chosen per
+template in `output_views`; a template listing exactly the old default set gets the new layout.
+
 ### AI insights in reports
-Every workbook gets an **AI Insights** sheet (turn it off per report or template with `ai_insights`).
+Every workbook also gets an **AI Insights** sheet (turn it off per report or template with `ai_insights`).
 It always includes findings computed from the data: momentum, new and lapsed purchasers,
 concentration, single-supplier dependence, price outliers, top lanes and data-quality caveats.
 The written brief (summary, opportunities, risks, actions) needs **no API key**. It uses
