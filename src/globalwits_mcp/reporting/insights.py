@@ -140,7 +140,7 @@ def compute_insights(df: pd.DataFrame, row_limit: int | None = None) -> InsightR
             Finding(
                 category="Coverage",
                 headline=f"Results hit the {row_limit:,}-row limit, so totals understate the market.",
-                detail="Raise 'Max rows per query' or narrow the filters (one country, fewer HS codes) for complete figures.",
+                detail="Run without a row cap or narrow the filters (one country, fewer HS codes) for complete figures.",
                 tone="warning",
             )
         )

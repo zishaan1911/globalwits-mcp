@@ -764,6 +764,142 @@ def build_shipments(ws: Worksheet, df: pd.DataFrame) -> None:
     style_tab(ws, "849C5A")
 
 
+def build_yoy(ws: Worksheet, df: pd.DataFrame, family: str, title: str, subtitle: str, date_range: str) -> None:
+    """Period-over-Period / YoY comparison: Recent vs Prior period KPIs, Customers, and Species/Panels."""
+    months = months_in(df)
+    if len(months) < 2:
+        return
+    years = sorted({m[:4] for m in months})
+    if len(years) >= 2:
+        recent_yr, prior_yr = years[-1], years[-2]
+        recent_df = df[df["Month"].str.startswith(recent_yr)]
+        prior_df = df[df["Month"].str.startswith(prior_yr)]
+        recent_lbl, prior_lbl = recent_yr, prior_yr
+    else:
+        mid = len(months) // 2
+        prior_m, recent_m = set(months[:mid]), set(months[mid:])
+        prior_df = df[df["Month"].isin(prior_m)]
+        recent_df = df[df["Month"].isin(recent_m)]
+        prior_lbl = f"{months[0]}..{months[mid - 1]}"
+        recent_lbl = f"{months[mid]}..{months[-1]}"
+
+    ws.views.sheetView[0].showGridLines = False
+    ws.merge_cells("A1:G1")
+    c1 = ws.cell(1, 1, title)
+    c1.font, c1.fill, c1.alignment = FONT_TITLE, FILL_TITLE, ALIGN_LEFT
+    ws.row_dimensions[1].height = 26
+    ws.merge_cells("A2:G2")
+    c2 = ws.cell(2, 1, f"{subtitle}  ·  Comparing {prior_lbl} vs {recent_lbl}")
+    c2.font, c2.fill, c2.alignment = FONT_SUBTITLE, FILL_TITLE, ALIGN_LEFT
+    ws.row_dimensions[2].height = 18
+
+    def _agg(frame: pd.DataFrame) -> tuple[int, float, float, float]:
+        n = len(frame)
+        val = float(frame["Value (USD)"].sum()) if not frame.empty else 0.0
+        vol = float(frame["Volume (m³)"].dropna().sum()) if ("Volume (m³)" in frame.columns and not frame.empty) else 0.0
+        avg = (val / vol) if vol > 0 else 0.0
+        return n, vol, val, avg
+
+    def _pct(a: float, b: float) -> float | None:
+        return ((b - a) / a) if a else None
+
+    p_n, p_vol, p_val, p_avg = _agg(prior_df)
+    r_n, r_vol, r_val, r_avg = _agg(recent_df)
+
+    ws.cell(4, 1, "Period Overview").font = FONT_SECTION
+    headers = ["Metric", prior_lbl, recent_lbl, "Change", "% Change"]
+    for ci, h in enumerate(headers, start=1):
+        c = ws.cell(5, ci, h)
+        c.font, c.fill, c.alignment, c.border = FONT_HEADER, FILL_HEADER, ALIGN_CENTER, BORDER_CELL
+    overview_rows = [
+        ("Shipments", p_n, r_n, r_n - p_n, _pct(p_n, r_n), FMT_INT),
+        ("Volume (m³)", p_vol, r_vol, r_vol - p_vol, _pct(p_vol, r_vol), FMT_M3),
+        ("Value (USD)", p_val, r_val, r_val - p_val, _pct(p_val, r_val), FMT_USD0),
+        ("Avg Price ($/m³)", p_avg, r_avg, r_avg - p_avg, _pct(p_avg, r_avg), FMT_USD),
+    ]
+    for idx, (lbl, pv, rv, diff, pct, fmt) in enumerate(overview_rows, start=6):
+        ws.cell(idx, 1, lbl).font = FONT_BOLD
+        for ci, v in ((2, pv), (3, rv), (4, diff)):
+            c = ws.cell(idx, ci, v)
+            c.font, c.number_format, c.alignment, c.border = FONT_BODY, fmt, ALIGN_RIGHT, BORDER_CELL
+        cp = ws.cell(idx, 5, pct)
+        cp.font, cp.number_format, cp.alignment, cp.border = FONT_BOLD, FMT_PCT, ALIGN_RIGHT, BORDER_CELL
+        ws.cell(idx, 1).border = BORDER_CELL
+
+    # Customers YoY
+    row_ptr = 12
+    ws.cell(row_ptr, 1, "Top Customers — Period Comparison").font = FONT_SECTION
+    row_ptr += 1
+    c_headers = ["Customer", f"{prior_lbl} Value", f"{recent_lbl} Value", "Value Delta", "% Change", "Status"]
+    for ci, h in enumerate(c_headers, start=1):
+        c = ws.cell(row_ptr, ci, h)
+        c.font, c.fill, c.alignment, c.border = FONT_HEADER, FILL_HEADER, ALIGN_CENTER, BORDER_CELL
+    row_ptr += 1
+
+    p_cust = prior_df.groupby("Purchaser")["Value (USD)"].sum().to_dict() if not prior_df.empty else {}
+    r_cust = recent_df.groupby("Purchaser")["Value (USD)"].sum().to_dict() if not recent_df.empty else {}
+    all_custs = sorted(set(p_cust) | set(r_cust), key=lambda k: r_cust.get(k, 0.0) + p_cust.get(k, 0.0), reverse=True)[:25]
+    for i, name in enumerate(all_custs):
+        pv, rv = float(p_cust.get(name, 0.0)), float(r_cust.get(name, 0.0))
+        status = "New" if pv == 0 and rv > 0 else ("Quiet" if rv == 0 and pv > 0 else ("Growing" if rv >= pv else "Declining"))
+        fill = FILL_ZEBRA if i % 2 == 1 else None
+        vals = [name, pv, rv, rv - pv, _pct(pv, rv), status]
+        fmts = {2: FMT_USD0, 3: FMT_USD0, 4: FMT_USD0, 5: FMT_PCT}
+        for ci, v in enumerate(vals, start=1):
+            c = ws.cell(row_ptr, ci, v)
+            c.font, c.border = FONT_BODY, BORDER_CELL
+            if fill:
+                c.fill = fill
+            if ci in fmts:
+                c.number_format = fmts[ci]
+                c.alignment = ALIGN_RIGHT
+            else:
+                c.alignment = ALIGN_LEFT
+        row_ptr += 1
+
+    # Species / Panels YoY
+    row_ptr += 2
+    ws.cell(row_ptr, 1, "Species / Panels — Volume & Price Shift").font = FONT_SECTION
+    row_ptr += 1
+    s_headers = ["Species / Panel", f"{prior_lbl} m³", f"{recent_lbl} m³", f"{prior_lbl} $/m³", f"{recent_lbl} $/m³", "Price % Shift", f"{recent_lbl} Value"]
+    for ci, h in enumerate(s_headers, start=1):
+        c = ws.cell(row_ptr, ci, h)
+        c.font, c.fill, c.alignment, c.border = FONT_HEADER, FILL_HEADER, ALIGN_CENTER, BORDER_CELL
+    row_ptr += 1
+
+    def _sp_map(frame: pd.DataFrame) -> dict[str, tuple[float, float]]:
+        if frame.empty:
+            return {}
+        g = frame.groupby("Species").agg(val=("Value (USD)", "sum"), vol=("Volume (m³)", "sum"))
+        return {str(k): (float(r["vol"]), float(r["val"])) for k, r in g.iterrows()}
+
+    p_sp, r_sp = _sp_map(prior_df), _sp_map(recent_df)
+    all_sp = sorted(set(p_sp) | set(r_sp), key=lambda k: r_sp.get(k, (0, 0))[1] + p_sp.get(k, (0, 0))[1], reverse=True)[:25]
+    for i, sp in enumerate(all_sp):
+        pvol, pval = p_sp.get(sp, (0.0, 0.0))
+        rvol, rval = r_sp.get(sp, (0.0, 0.0))
+        pp = (pval / pvol) if pvol > 0 else None
+        rp = (rval / rvol) if rvol > 0 else None
+        pshift = ((rp - pp) / pp) if (pp and rp) else None
+        fill = FILL_ZEBRA if i % 2 == 1 else None
+        vals = [sp, pvol, rvol, pp, rp, pshift, rval]
+        fmts = {2: FMT_M3, 3: FMT_M3, 4: FMT_USD, 5: FMT_USD, 6: FMT_PCT, 7: FMT_USD0}
+        for ci, v in enumerate(vals, start=1):
+            c = ws.cell(row_ptr, ci, v)
+            c.font, c.border = FONT_BODY, BORDER_CELL
+            if fill:
+                c.fill = fill
+            if ci in fmts:
+                c.number_format = fmts[ci]
+                c.alignment = ALIGN_RIGHT
+            else:
+                c.alignment = ALIGN_LEFT
+        row_ptr += 1
+
+    for ci, w in enumerate((30, 16, 16, 15, 15, 14, 16), start=1):
+        ws.column_dimensions[get_column_letter(ci)].width = w
+
+
 # ---------------------------------------------------------------------------
 # Sheets per product family
 # ---------------------------------------------------------------------------
@@ -773,6 +909,7 @@ FAMILY_VIEWS = {
     "by_supplier": "By Supplier",
     "by_species": "Price Guide",
     "monthly": "Monthly",
+    "yoy": "YoY Comparison",
 }
 
 
@@ -792,7 +929,7 @@ def build_family_views(
         label = f"{title} — {family.lower()}" if many else title
         for view in views:
             base = FAMILY_VIEWS[view]
-            if view == "monthly" and len(months_in(g)) < 2:
+            if view in ("monthly", "yoy") and len(months_in(g)) < 2:
                 continue
             ws = next_sheet(f"{SHORT_FAMILY[family]} - {base}" if many else base)
             heading = f"{label} — {base.lower()}"
@@ -802,6 +939,8 @@ def build_family_views(
                 build_partner_sheet(ws, g, family, "Supplier", heading, subtitle, date_range)
             elif view == "by_species":
                 build_price_guide(ws, g, family, heading, subtitle, date_range)
+            elif view == "yoy":
+                build_yoy(ws, g, family, heading, subtitle, date_range)
             else:
                 build_monthly(ws, g, family, heading, subtitle, date_range)
             style_tab(ws)

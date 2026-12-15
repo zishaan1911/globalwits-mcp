@@ -50,6 +50,31 @@ HS_SPECIES_FALLBACK: dict[str, str] = {
     "440797": "Poplar",
     "440810": "Softwood Veneer",
     "440831": "Red Meranti",
+    # Engineered wood panels (HS 4410-4412)
+    "441011": "Particleboard",
+    "441012": "OSB",
+    "441019": "Particleboard / Wood Board",
+    "441090": "Particleboard / Ligneous Board",
+    "441112": "MDF (≤5mm)",
+    "441113": "MDF (5–9mm)",
+    "441114": "MDF (>9mm)",
+    "441192": "HDF / High-Density Fibreboard",
+    "441193": "Medium-Density Fibreboard",
+    "441194": "Low-Density Fibreboard",
+    "441210": "Bamboo Plywood",
+    "441231": "Tropical Plywood",
+    "441233": "Hardwood Plywood",
+    "441234": "Hardwood Plywood",
+    "441239": "Softwood Plywood",
+    "441241": "Tropical LVL",
+    "441242": "Hardwood LVL",
+    "441249": "Softwood LVL",
+    "441251": "Tropical Blockboard",
+    "441252": "Hardwood Blockboard",
+    "441259": "Softwood Blockboard",
+    "441291": "Tropical Plywood / Panel",
+    "441292": "Hardwood Plywood / Panel",
+    "441299": "Plywood / Laminated Panel",
 }
 
 # Ordered species keyword regexes for deterministic fallback when LLM is unavailable
@@ -89,15 +114,26 @@ KEYWORD_SPECIES: list[tuple[str, str]] = [
     (r"\b(?:hemlock|tsuga)\b", "Hemlock"),
     (r"\b(?:western\s+red\s+cedar|wrc|cedar|thuja|cedrus|cedro)\b", "Cedar"),
     (r"\b(?:cypress)\b", "Cypress"),
+    # Engineered panel keywords (checked only when no solid wood species matched above)
+    (r"\b(?:melamine\s+(?:faced\s+)?mdf|mrmdf|hmr\s*mdf|medium\s+density\s+fib(?:er|re)board|\bmdf\b)", "MDF"),
+    (r"\b(?:high\s+density\s+fib(?:er|re)board|\bhdf\b)", "HDF"),
+    (r"\b(?:oriented\s+strand\s+board|\bosb\b)", "OSB"),
+    (r"\b(?:particle\s*board|chip\s*board|melamine\s+faced\s+chipboard|\bmfc\b)", "Particleboard"),
+    (r"\b(?:laminated\s+veneer\s+lumber|\blvl\b)", "LVL"),
+    (r"\b(?:block\s*board)\b", "Blockboard"),
+    (r"\b(?:film\s+faced\s+plywood|marine\s+plywood|plywood)\b", "Plywood"),
 ]
 
 LLM_SYSTEM_PROMPT = (
     "You are a timber trade specialist classifying customs shipment descriptions into concise, "
-    "standardized wood species names (e.g., 'European Oak', 'White Oak', 'Red Oak', 'Oak', 'Beech', 'Hornbeam', 'Ash', 'Walnut', "
+    "standardized wood species or engineered panel names (e.g., 'European Oak', 'White Oak', 'Red Oak', 'Oak', 'Beech', 'Hornbeam', 'Ash', 'Walnut', "
     "'Maple', 'Cherry', 'Birch', 'Poplar', 'Pine', 'Radiata Pine', 'Spruce / Fir', 'Douglas Fir', "
-    "'Larch', 'Teak', 'Meranti', 'Sapele', 'Iroko', 'Mahogany', 'Eucalyptus', 'Acacia', 'Rubberwood', "
-    "'Bamboo'). If no specific species can be inferred from the description or HS code, return "
-    "'Unspecified Timber'. Respond ONLY with a valid JSON object mapping each string index to its species name."
+    "'Larch', 'Teak', 'Meranti', 'Sapele', 'Iroko', 'Mahogany', 'Eucalyptus', 'Acacia', 'Rubberwood', 'Bamboo'; "
+    "or for engineered panels under HS 4410-4412 when no face species is stated: 'MDF (≤5mm)' for 441112, "
+    "'MDF (5–9mm)' for 441113, 'MDF (>9mm)' for 441114, 'HDF / Fibreboard', 'Particleboard', 'OSB', "
+    "'Tropical Plywood', 'Birch Plywood', 'Hardwood Plywood', 'Softwood Plywood', 'LVL'). "
+    "If neither species nor panel type can be inferred from the description or HS code, return "
+    "'Unspecified Timber'. Respond ONLY with a valid JSON object mapping each string index to its label."
 )
 
 
@@ -125,10 +161,16 @@ def save_species_cache(cache_path: Path, cache: dict[str, str]) -> None:
 def fallback_classify_species(hs_code: str, product_desc: str) -> str:
     """Deterministic keyword + HS 6-digit fallback classifier."""
     text = (product_desc or "").lower()
+    hs6 = "".join(ch for ch in (hs_code or "") if ch.isdigit())[:6]
+    # For engineered panel HS codes (4410-4412), prefer the specific HS-code label (e.g. "MDF (≤5mm)",
+    # "Tropical Plywood") over generic panel keywords when no solid wood species matched.
+    if hs6 in HS_SPECIES_FALLBACK and hs6.startswith(("4410", "4411", "4412")) and not any(
+        re.search(pat, text, flags=re.IGNORECASE) for pat, _ in KEYWORD_SPECIES[:-7]
+    ):
+        return HS_SPECIES_FALLBACK[hs6]
     for pattern, species in KEYWORD_SPECIES:
         if re.search(pattern, text, flags=re.IGNORECASE):
             return species
-    hs6 = "".join(ch for ch in (hs_code or "") if ch.isdigit())[:6]
     if hs6 in HS_SPECIES_FALLBACK:
         return HS_SPECIES_FALLBACK[hs6]
     return "Unspecified Timber"

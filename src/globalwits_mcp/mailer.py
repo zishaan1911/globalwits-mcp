@@ -48,6 +48,7 @@ def send_email(
     text: str,
     html_body: str | None = None,
     attachments: list[Path] | None = None,
+    in_reply_to: str | None = None,
     settings: GlobalWitsSettings | None = None,
 ) -> None:
     cfg = settings or get_settings()
@@ -67,6 +68,10 @@ def send_email(
         msg["Cc"] = ", ".join(cc)
     msg["Subject"] = subject
     msg["Message-ID"] = make_msgid(domain=(cfg.smtp_user or "localhost").split("@")[-1])
+    if in_reply_to:
+        msg["In-Reply-To"] = in_reply_to
+        msg["References"] = in_reply_to
+    msg["Auto-Submitted"] = "auto-replied" if in_reply_to else "auto-generated"
     msg.set_content(text)
     if html_body:
         msg.add_alternative(html_body, subtype="html")
@@ -170,15 +175,125 @@ def compose_report_email(
         text_lines.append(f"Attached: {names}")
         html_parts.append(f"<p style='margin-top:16px'>Attached: {html.escape(names)}</p>")
     if too_big:
-        where = f" Download it from {cfg.public_url}" if cfg.public_url else " It is in the reports folder on the server."
-        note = f"Too large to attach: {', '.join(p.name for p in too_big)}.{where}"
+        note = f"Too large to attach: {', '.join(p.name for p in too_big)}. Saved in the reports folder on the server."
         text_lines.append(note)
         html_parts.append(f"<p>{html.escape(note)}</p>")
-    if cfg.public_url:
-        text_lines.append(f"Manage reports: {cfg.public_url}")
-        html_parts.append(
-            f"<p style='color:#52606d'>Manage reports: <a href='{html.escape(cfg.public_url)}'>"
-            f"{html.escape(cfg.public_url)}</a></p>"
+    html_parts.append("</div>")
+    return subject, "\n".join(text_lines), "".join(html_parts), attachments
+
+
+def parse_split_recipients(raw: dict[str, Any] | str | None) -> dict[str, list[str]]:
+    """Normalize per-country split recipients from a dict or 'CODE: a@b.com, c@d.com' lines."""
+    if not raw:
+        return {}
+    out: dict[str, list[str]] = {}
+    if isinstance(raw, str):
+        for line in raw.splitlines():
+            line = line.strip()
+            if not line or ":" not in line:
+                continue
+            key, vals = line.split(":", 1)
+            k = key.strip().upper()
+            addrs = parse_recipients(vals)
+            if k and addrs:
+                out[k] = addrs
+        return out
+    for key, vals in raw.items():
+        k = str(key).strip().upper()
+        addrs = parse_recipients(vals)
+        if k and addrs:
+            out[k] = addrs
+    return out
+
+
+def send_report_result(
+    *,
+    title: str,
+    result: dict[str, Any],
+    recipients: list[str] | None = None,
+    cc: list[str] | None = None,
+    split_recipients: dict[str, list[str]] | None = None,
+    settings: GlobalWitsSettings | None = None,
+) -> list[str]:
+    """Deliver a finished report result to recipients / CC / per-country split batches. Returns all emailed addresses."""
+    to_default = list(recipients or [])
+    cc_list = list(cc or [])
+    split_map = {k.upper(): list(v) for k, v in (split_recipients or {}).items() if v}
+    summaries = report_summaries(result)
+    sent_to: list[str] = []
+
+    if split_map and summaries:
+        batches: dict[tuple[str, ...], list[dict[str, Any]]] = {}
+        for s in summaries:
+            sl = (s.get("slice_label") or "").upper()
+            targets = split_map.get(sl) or to_default
+            if targets:
+                batches.setdefault(tuple(targets), []).append(s)
+        for batch_to, batch_sums in batches.items():
+            subject, text, html_body, files = compose_report_email(
+                schedule_name=title,
+                result={"summaries": batch_sums},
+                settings=settings,
+            )
+            send_email(
+                to=list(batch_to),
+                cc=cc_list or None,
+                subject=subject,
+                text=text,
+                html_body=html_body,
+                attachments=files,
+                settings=settings,
+            )
+            for addr in batch_to:
+                if addr not in sent_to:
+                    sent_to.append(addr)
+        return sent_to
+
+    if to_default:
+        subject, text, html_body, files = compose_report_email(
+            schedule_name=title,
+            result=result,
+            settings=settings,
         )
+        send_email(
+            to=to_default,
+            cc=cc_list or None,
+            subject=subject,
+            text=text,
+            html_body=html_body,
+            attachments=files,
+            settings=settings,
+        )
+        return to_default
+    return []
+
+
+def compose_single_file_email(
+    *,
+    file_path: Path,
+    note: str = "",
+    settings: GlobalWitsSettings | None = None,
+) -> tuple[str, str, str, list[Path]]:
+    """Build (subject, text, html, attachments) for emailing an existing workbook from the Reports tab."""
+    cfg = settings or get_settings()
+    subject = f"GlobalWits Report: {file_path.stem}"
+    limit_bytes = cfg.max_attachment_mb * 1024 * 1024
+    attachments = [file_path] if file_path.exists() and file_path.stat().st_size <= limit_bytes else []
+    clean_note = (note or "").strip()
+    text_lines = [f"GlobalWits Trade Report: {file_path.name}", ""]
+    html_parts = [
+        "<div style='font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1f2933;max-width:640px'>",
+        f"<h2 style='margin:0 0 8px;font-size:17px'>{html.escape(file_path.name)}</h2>",
+    ]
+    if clean_note:
+        text_lines += [clean_note, ""]
+        html_parts.append(f"<p style='margin:0 0 12px'>{html.escape(clean_note)}</p>")
+    if attachments:
+        text_lines.append(f"Attached: {file_path.name}")
+        html_parts.append(f"<p>Attached: <strong>{html.escape(file_path.name)}</strong></p>")
+    else:
+        msg = f"File exceeds the {cfg.max_attachment_mb} MB attachment limit."
+        text_lines.append(msg)
+        html_parts.append(f"<p>{html.escape(msg)}</p>")
     html_parts.append("</div>")
     return subject, "\n".join(text_lines), "".join(html_parts), attachments

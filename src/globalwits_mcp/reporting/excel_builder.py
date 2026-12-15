@@ -46,6 +46,7 @@ DEFAULT_VIEWS: list[str] = [
     "by_supplier",
     "by_species",
     "monthly",
+    "yoy",
     "shipments",
 ]
 

@@ -141,13 +141,20 @@ async def fetch_with_store(
         fetch_months = [m for m in months if m >= fetch_from]
         if progress:
             note = f", reusing {len(reused)} saved month(s)" if reused else ""
-            progress(f"Fetching {fetch_from:%b %Y} to {query.end_date:%b %Y}{note}")
-        q = query.model_copy(update={"start_date": fetch_from, "end_date": query.end_date})
-        fetched = await fetch(q)
-        complete = len(fetched) < query.limit
-        # The last month is complete only when the query reached its end.
-        store.save_months(key, query, [m for m in fetch_months if month_end(m) <= query.end_date], fetched,
-                          complete=complete, today=today)
+            progress(f"Fetching {len(fetch_months)} month(s) ({fetch_from:%b %Y} to {query.end_date:%b %Y}){note}")
+        # Fetch one month at a time so each native export stays compact and completed months are saved immediately.
+        for idx, m in enumerate(fetch_months, start=1):
+            m_start = max(m, query.start_date)
+            m_end = min(month_end(m), query.end_date)
+            if progress and len(fetch_months) > 1:
+                progress(f"Month {idx}/{len(fetch_months)}: {m:%b %Y}...")
+            q = query.model_copy(update={"start_date": m_start, "end_date": m_end})
+            month_rows = await fetch(q)
+            fetched.extend(month_rows)
+            complete = True if query.limit is None else (len(month_rows) < query.limit)
+            # Save the month when the query covered the entire calendar month.
+            if m_start == m and m_end == month_end(m):
+                store.save_months(key, query, [m], month_rows, complete=complete, today=today)
     elif progress:
         progress(f"All {len(months)} months reused from saved data")
 

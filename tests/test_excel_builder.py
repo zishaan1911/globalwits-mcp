@@ -80,7 +80,7 @@ def test_default_layout_is_price_per_m3(tmp_path: Path) -> None:
     assert summary.unique_species == 3
     assert summary.total_volume_m3 == 240.0
     assert not hasattr(summary, "avg_price_per_m3")  # no blended average across species
-    assert summary.sheets == ["Summary", "By Customer", "By Supplier", "Price Guide", "Monthly", "Shipments"]
+    assert summary.sheets == ["Summary", "By Customer", "By Supplier", "Price Guide", "Monthly", "YoY Comparison", "Shipments"]
 
     wb = load_workbook(str(out_file))
     assert wb.sheetnames == summary.sheets

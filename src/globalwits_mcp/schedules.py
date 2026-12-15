@@ -1,7 +1,7 @@
 """Scheduled reports: run a template daily / weekly / monthly / quarterly / yearly and email the workbook.
 
 Schedules live in .state/schedules.json (they hold recipients' email addresses, so they stay out of
-git). The scheduler loop runs inside the web service (`globalwits-web`), which must stay running for
+git). The scheduler loop runs inside the mail daemon (`globalwits-mail run`), which must stay running for
 schedules to fire. A run missed while the service was off happens once, as soon as it is back.
 Times are the server's local time.
 """
@@ -355,8 +355,7 @@ def _notify_failure(sched: Schedule, message: str, progress: jobs.ProgressFn) ->
         mailer.send_email(
             to=[cfg.smtp_user or ""],
             subject=f"Scheduled report failed: {sched.name}",
-            text=f"The scheduled report '{sched.name}' ({sched.describe()}) failed:\n\n{message}\n"
-            + (f"\nManage reports: {cfg.public_url}\n" if cfg.public_url else ""),
+            text=f"The scheduled report '{sched.name}' ({sched.describe()}) failed:\n\n{message}\n",
         )
         progress(f"Failure notice sent to {cfg.smtp_user}")
     except Exception as exc:

@@ -15,9 +15,10 @@ from typing import Any
 
 from mcp.server.mcpserver import Context, MCPServer
 from openpyxl import load_workbook
+from pydantic import ValidationError
 import yaml
 
-from globalwits_mcp import jobs
+from globalwits_mcp import contacts, jobs, mailer, schedules
 from globalwits_mcp.config import LOGIN_COMMAND, GlobalWitsSettings, get_settings
 from globalwits_mcp.credentials import (
     clear_credentials,
@@ -125,10 +126,18 @@ async def globalwits_open_studio(ctx: Context | None = None) -> dict[str, Any]:
         "ok": True,
         "auth_status": auth.model_dump(mode="json"),
         "sign_in": _sign_in_info(),
+        "email": {
+            "configured": cfg.smtp_configured,
+            "sender": _mask(cfg.smtp_user),
+        },
         "ai": {"provider": llm_provider(), "model": llm_model()},
         "deleted_template_batches": list_trash_batches(cfg.report_configs_dir),
         "jobs": jobs.list_jobs(),
         "templates": [t.model_dump(mode="json") for t in templates.values()],
+        "schedules": [s.public() for s in sorted(schedules.load_schedules().values(), key=lambda s: s.name.lower())],
+        "contacts": contacts.list_contacts(),
+        "frequencies": list(schedules.FREQUENCIES),
+        "windows": list(schedules.WINDOW_CHOICES),
         "country_groups": [
             {"name": name, "label": cg.labels.get(name, name), "count": len(countries), "countries": countries}
             for name, countries in cg.groups.items()
@@ -168,8 +177,11 @@ def globalwits_app_save_template(
     output_views: list[str] | None = None,
     classify_species: bool = True,
     ai_insights: bool = True,
-    limit: int = 1000,
+    limit: int | None = None,
     top_n: int = 25,
+    recipients: list[str] | str | None = None,
+    cc: list[str] | str | None = None,
+    split_recipients: dict[str, list[str]] | str | None = None,
 ) -> dict[str, Any]:
     """App-only tool: persist a report template edited in the Report Studio UI to configs/reports/<name>.yaml."""
     safe_name = "".join(ch for ch in name.strip().lower().replace(" ", "_") if ch.isalnum() or ch in ("_", "-"))
@@ -177,6 +189,9 @@ def globalwits_app_save_template(
         return {"ok": False, "error_code": "INVALID_NAME", "message": "Template name cannot be empty."}
 
     try:
+        parsed_to = mailer.parse_recipients(recipients)
+        parsed_cc = mailer.parse_recipients(cc)
+        parsed_split = mailer.parse_split_recipients(split_recipients)
         tmpl = ReportTemplate(
             name=safe_name,
             title=title.strip() or safe_name,
@@ -185,8 +200,8 @@ def globalwits_app_save_template(
             start_date=_parse_iso_date(start_date) if date_window == "custom" else None,
             end_date=_parse_iso_date(end_date) if date_window == "custom" else None,
             hs_codes=list(hs_codes or []),
-            hs_expand_4digit=hs_expand_4digit,
-            hs_auto_expand_to_8=hs_auto_expand_to_8,
+            hs_expand_4digit=True,
+            hs_auto_expand_to_8=True,
             buyer=buyer or None,
             supplier=supplier or None,
             origin_group=origin_group or None,
@@ -197,10 +212,14 @@ def globalwits_app_save_template(
             split_output_mode=split_output_mode,  # type: ignore[arg-type]
             output_views=list(output_views) if output_views else list(DEFAULT_VIEWS),
             classify_species=classify_species,
+            reuse_saved_data=True,
             ai_insights=ai_insights,
             limit=limit,
             top_n=top_n,
             output_prefix=safe_name,
+            recipients=parsed_to,
+            cc=parsed_cc,
+            split_recipients=parsed_split,
         )
     except ValueError as exc:  # pydantic ValidationError and bad ISO dates
         return {"ok": False, "error_code": "INVALID_TEMPLATE", "message": str(exc)}
@@ -345,6 +364,9 @@ async def globalwits_start_report(
     show_browser: bool = False,
     local_export_path: str | None = None,
     output_filename: str | None = None,
+    email_to: list[str] | str | None = None,
+    email_cc: list[str] | str | None = None,
+    split_recipients: dict[str, list[str]] | str | None = None,
     ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Start report generation in the background and return a job_id at once.
@@ -356,13 +378,35 @@ async def globalwits_start_report(
     """
     params = dict(locals())
     params.pop("ctx", None)
+    raw_to = params.pop("email_to", None)
+    raw_cc = params.pop("email_cc", None)
+    raw_split = params.pop("split_recipients", None)
+    try:
+        to_list = mailer.parse_recipients(raw_to)
+        cc_list = mailer.parse_recipients(raw_cc)
+        split_map = mailer.parse_split_recipients(raw_split)
+    except ValueError as exc:
+        return {"ok": False, "error_code": "INVALID_RECIPIENT", "message": str(exc)}
     _remember_client(ctx)
     label = title or template_name or (f"HS {', '.join(hs_codes or [])}" if hs_codes else hs_code) or "Ad-hoc report"
     if local_export_path:
         label = f"Local export: {Path(local_export_path).name}"
 
     async def run(progress: jobs.ProgressFn) -> dict[str, Any]:
-        return await _run_generate_report_impl(**params, progress_cb=progress)
+        result = await _run_generate_report_impl(**params, progress_cb=progress)
+        if result.get("ok") and (to_list or split_map):
+            progress("Sending report email...")
+            sent_to = await asyncio.to_thread(
+                mailer.send_report_result,
+                title=label,
+                result=result,
+                recipients=to_list,
+                cc=cc_list,
+                split_recipients=split_map,
+            )
+            if sent_to:
+                result = {**result, "emailed_to": sent_to, "emailed_cc": cc_list}
+        return result
 
     return jobs.start_job("report", label, run, uses_portal=not local_export_path)
 
@@ -502,6 +546,257 @@ def globalwits_app_clear_credentials() -> dict[str, Any]:
     """App-only tool: remove saved GlobalWits credentials from the OS credential store."""
     removed = clear_credentials()
     return {"ok": True, "removed": removed, "sign_in": _sign_in_info()}
+
+
+@mcp.tool(meta=APP_ONLY_META)
+def globalwits_app_delete_report(report_path: str) -> dict[str, Any]:
+    """App-only tool: delete a generated .xlsx report (and its sidecar .inputs.json) inside the reports folder."""
+    target = _report_in_reports_dir(report_path)
+    if target is None:
+        return {"ok": False, "error_code": "NOT_FOUND", "message": "Report file not found inside the reports folder."}
+    target.unlink(missing_ok=True)
+    target.with_suffix(".inputs.json").unlink(missing_ok=True)
+    return {"ok": True, "deleted": target.name}
+
+
+@mcp.tool(meta=APP_ONLY_META)
+async def globalwits_app_email_report(
+    report_path: str,
+    to: list[str] | str,
+    cc: list[str] | str | None = None,
+    note: str = "",
+) -> dict[str, Any]:
+    """App-only tool: email an existing generated .xlsx report to recipients and optional CC."""
+    target = _report_in_reports_dir(report_path)
+    if target is None:
+        return {"ok": False, "error_code": "NOT_FOUND", "message": "Report file not found inside the reports folder."}
+    try:
+        to_list = mailer.parse_recipients(to)
+        cc_list = mailer.parse_recipients(cc)
+    except ValueError as exc:
+        return {"ok": False, "error_code": "INVALID_RECIPIENT", "message": str(exc)}
+    if not to_list:
+        return {"ok": False, "error_code": "INVALID_RECIPIENT", "message": "Enter at least one recipient email."}
+    subject, text, html_body, files = mailer.compose_single_file_email(file_path=target, note=note)
+    try:
+        await asyncio.to_thread(
+            mailer.send_email,
+            to=to_list,
+            cc=cc_list or None,
+            subject=subject,
+            text=text,
+            html_body=html_body,
+            attachments=files,
+        )
+    except mailer.MailError as exc:
+        return {"ok": False, "error_code": "EMAIL_FAILED", "message": str(exc)}
+    return {"ok": True, "message": f"Sent {target.name} to {', '.join(to_list)}."}
+
+
+@mcp.tool(meta=APP_ONLY_META)
+def globalwits_app_list_schedules() -> dict[str, Any]:
+    """App-only tool: list all configured recurring report schedules."""
+    items = [s.public() for s in sorted(schedules.load_schedules().values(), key=lambda s: s.name.lower())]
+    return {"ok": True, "schedules": items}
+
+
+@mcp.tool(meta=APP_ONLY_META)
+def globalwits_app_save_schedule(
+    name: str,
+    template_name: str,
+    frequency: str = "monthly",
+    weekday: int = 0,
+    day_of_month: int = 1,
+    month_of_year: int = 1,
+    time_hhmm: str = "07:00",
+    date_window: str = "auto",
+    recipients: list[str] | str | None = None,
+    cc: list[str] | str | None = None,
+    split_recipients: dict[str, list[str]] | str | None = None,
+    enabled: bool = True,
+    schedule_id: str | None = None,
+) -> dict[str, Any]:
+    """App-only tool: create or update a recurring report schedule."""
+    try:
+        payload: dict[str, Any] = {
+            "name": name,
+            "template_name": template_name,
+            "frequency": frequency,
+            "weekday": weekday,
+            "day": day_of_month,
+            "month": month_of_year,
+            "time": time_hhmm,
+            "date_window": date_window,
+            "recipients": mailer.parse_recipients(recipients),
+            "cc": mailer.parse_recipients(cc),
+            "split_recipients": mailer.parse_split_recipients(split_recipients),
+            "enabled": enabled,
+        }
+        sched = schedules.upsert_schedule(payload, schedule_id or None)
+    except KeyError:
+        return {"ok": False, "error_code": "NOT_FOUND", "message": "Schedule not found."}
+    except (ValidationError, ValueError) as exc:
+        msg = exc.errors()[0].get("msg", str(exc)).removeprefix("Value error, ") if isinstance(exc, ValidationError) and exc.errors() else str(exc)
+        return {"ok": False, "error_code": "INVALID_SCHEDULE", "message": msg}
+    return {"ok": True, "schedule": sched.public()}
+
+
+@mcp.tool(meta=APP_ONLY_META)
+def globalwits_app_delete_schedule(schedule_id: str) -> dict[str, Any]:
+    """App-only tool: delete a recurring report schedule."""
+    if not schedules.delete_schedule(schedule_id):
+        return {"ok": False, "error_code": "NOT_FOUND", "message": "Schedule not found."}
+    return {"ok": True}
+
+
+@mcp.tool(meta=APP_ONLY_META)
+def globalwits_app_run_schedule_now(schedule_id: str) -> dict[str, Any]:
+    """App-only tool: trigger a recurring schedule immediately in the background."""
+    sched = schedules.load_schedules().get(schedule_id)
+    if sched is None:
+        return {"ok": False, "error_code": "NOT_FOUND", "message": "Schedule not found."}
+    if sched.last_status == "running":
+        return {"ok": False, "error_code": "ALREADY_RUNNING", "message": "This schedule is already running."}
+    return {"ok": True, "job": schedules.start_schedule_job(sched.id)}
+
+
+@mcp.tool(meta=APP_ONLY_META)
+def globalwits_app_list_contacts() -> dict[str, Any]:
+    """App-only tool: list all saved Address Book recipient presets."""
+    return {"ok": True, "contacts": contacts.list_contacts()}
+
+
+@mcp.tool(meta=APP_ONLY_META)
+def globalwits_app_save_contact(
+    name: str,
+    emails: list[str] | str,
+    notes: str = "",
+    contact_id: str | None = None,
+) -> dict[str, Any]:
+    """App-only tool: create or update a named recipient preset in the Address Book."""
+    try:
+        group = contacts.upsert_contact({"name": name, "emails": emails, "notes": notes}, contact_id or None)
+    except KeyError:
+        return {"ok": False, "error_code": "NOT_FOUND", "message": "Contact group not found."}
+    except (ValidationError, ValueError) as exc:
+        msg = exc.errors()[0].get("msg", str(exc)).removeprefix("Value error, ") if isinstance(exc, ValidationError) and exc.errors() else str(exc)
+        return {"ok": False, "error_code": "INVALID_CONTACT", "message": msg}
+    return {"ok": True, "contact": group.public()}
+
+
+@mcp.tool(meta=APP_ONLY_META)
+def globalwits_app_delete_contact(contact_id: str) -> dict[str, Any]:
+    """App-only tool: delete a named recipient preset from the Address Book."""
+    if not contacts.delete_contact(contact_id):
+        return {"ok": False, "error_code": "NOT_FOUND", "message": "Contact group not found."}
+    return {"ok": True}
+
+
+async def _run_company_dossier_impl(
+    company_name: str,
+    role: str = "auto",
+    date_window: str = "last_12_months",
+    start_date: str | None = None,
+    end_date: str | None = None,
+    hs_codes: list[str] | None = None,
+    progress_cb: Any = None,
+) -> dict[str, Any]:
+    """Fetch shipments for a buyer/supplier and build a 5-sheet Company 360° Dossier workbook."""
+    from globalwits_mcp.reporting.company_dossier import build_company_dossier
+
+    cfg = get_settings()
+    client = _make_client(cfg)
+    resolved_start = _parse_iso_date(start_date)
+    resolved_end = _parse_iso_date(end_date)
+    if date_window != "custom" and (resolved_start is None or resolved_end is None):
+        win_start, win_end = resolve_date_window(date_window)  # type: ignore[arg-type]
+        resolved_start = resolved_start or win_start
+        resolved_end = resolved_end or win_end
+
+    effective_role = role.lower().strip()
+    if effective_role not in ("buyer", "supplier", "auto"):
+        effective_role = "auto"
+
+    expanded_hs = _expand_hs_filters(None, hs_codes, None, expand_4digit=True) if hs_codes else []
+    records: list[ShipmentRecord] = []
+    chosen_role = effective_role
+
+    try:
+        if effective_role in ("buyer", "auto"):
+            q_buyer = SearchQuery(
+                buyer=company_name,
+                hs_codes=expanded_hs,
+                start_date=resolved_start,
+                end_date=resolved_end,
+                limit=None,
+            )
+            recs_b, _ = await fetch_with_store(
+                TradeStore(cfg.state_dir / "trade_store"),
+                q_buyer,
+                lambda fq: client.search_shipments(fq),
+                progress=progress_cb,
+            )
+            if recs_b:
+                records = recs_b
+                chosen_role = "buyer"
+        if effective_role == "supplier" or (effective_role == "auto" and not records):
+            q_sup = SearchQuery(
+                supplier=company_name,
+                hs_codes=expanded_hs,
+                start_date=resolved_start,
+                end_date=resolved_end,
+                limit=None,
+            )
+            recs_s, _ = await fetch_with_store(
+                TradeStore(cfg.state_dir / "trade_store"),
+                q_sup,
+                lambda fq: client.search_shipments(fq),
+                progress=progress_cb,
+            )
+            if recs_s:
+                records = recs_s
+                chosen_role = "supplier"
+    except SessionExpiredError as exc:
+        return _session_expired_payload(exc)
+    except RateLimitedError as exc:
+        return {"ok": False, "error_code": "RATE_LIMITED_UNLOCK_REQUIRED", "message": str(exc)}
+
+    if not records:
+        return {"ok": False, "error_code": "NO_DATA", "message": f"No shipments found for '{company_name}' in this period."}
+
+    await classify_records_species(records, cache_path=cfg.state_dir / "species_cache.json")
+    now = datetime.now(timezone.utc)
+    slug = re.sub(r"[^a-z0-9]+", "_", company_name.lower()).strip("_")[:36] or "company"
+    out_path = cfg.reports_dir / now.strftime("%Y-%m-%d") / f"dossier_{slug}_{now.strftime('%H%M%S')}.xlsx"
+    date_range = f"{resolved_start} to {resolved_end}" if resolved_start and resolved_end else date_window
+    summary = await build_company_dossier(
+        company_name=company_name,
+        role=chosen_role if chosen_role != "auto" else "buyer",
+        records=records,
+        output_path=out_path,
+        date_range=date_range,
+    )
+    return {"ok": True, "summary": summary}
+
+
+@mcp.tool()
+async def globalwits_company_dossier(
+    company_name: str,
+    role: str = "auto",
+    date_window: str = "last_12_months",
+    start_date: str | None = None,
+    end_date: str | None = None,
+    hs_codes: list[str] | None = None,
+) -> dict[str, Any]:
+    """Generate a 5-sheet Company 360° Dossier Excel workbook (Executive Dossier + AI Brief, Partner Roster, Specs & Pricing, Monthly Trend, Shipments)."""
+    return await _run_company_dossier_impl(
+        company_name=company_name,
+        role=role,
+        date_window=date_window,
+        start_date=start_date,
+        end_date=end_date,
+        hs_codes=hs_codes,
+    )
 
 
 def _mask(username: str | None) -> str | None:
@@ -858,7 +1153,7 @@ async def _run_generate_report_impl(
     do_classify = classify_species
     do_insights = ai_insights
     row_limit: int | None = limit
-    reuse_saved = False
+    reuse_saved = True
     store_stats: list[dict[str, Any]] = []
 
     async def _insights_for(label: str, recs: list[ShipmentRecord], q: SearchQuery | None) -> InsightReport | None:
@@ -956,7 +1251,7 @@ async def _run_generate_report_impl(
         do_classify = tmpl.classify_species and classify_species
         do_insights = tmpl.ai_insights and ai_insights
         row_limit = tmpl.limit
-        reuse_saved = tmpl.reuse_saved_data
+        reuse_saved = True
         slices_to_run = expand_template_queries(tmpl)
     else:
         try:
@@ -992,7 +1287,7 @@ async def _run_generate_report_impl(
             direction=TradeDirection(direction.lower()),
             start_date=resolved_start,
             end_date=resolved_end,
-            limit=limit or 1000,
+            limit=limit,
             auto_expand_to_8=hs_auto_expand_to_8,
         )
         row_limit = query.limit

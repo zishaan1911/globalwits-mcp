@@ -90,11 +90,26 @@ class GlobalWitsSettings(BaseSettings):
     mail_from_name: str = Field(default="GlobalWits Reports", description="Sender name shown in the inbox")
     max_attachment_mb: float = Field(default=20.0, description="Larger workbooks are linked, not attached")
 
-    # --- Web app & scheduler service ----------------------------------------------------------
-    web_host: str = Field(default="127.0.0.1", description="Address the web app listens on (Funnel proxies to it)")
-    web_port: int = Field(default=8765, description="Port the web app listens on")
-    public_url: str | None = Field(
-        default=None, description="Public https URL of the web app (the Tailscale Funnel URL), used in emails"
+    # --- Email-to-Report inbox listener (IMAP) & scheduler daemon -----------------------------
+    imap_host: str = Field(default="imap.gmail.com", description="IMAP server for incoming report request emails")
+    imap_port: int = Field(default=993, description="IMAP SSL port")
+    imap_folder: str = Field(default="INBOX", description="Mailbox folder to poll for report requests")
+    inbox_poll_s: float = Field(default=60.0, description="Seconds between inbox checks")
+    inbox_allowed_senders: str = Field(
+        default="",
+        description="Comma-separated allowed sender emails or @domains (e.g. '@apptimber.com'). Empty = only smtp_user.",
+    )
+    inbox_subject_prefix: str = Field(
+        default="",
+        description="Optional case-insensitive subject prefix filter (empty = accept any natural-language email from allowed senders)",
+    )
+    advisor_subject_prefixes: str = Field(
+        default="Globalwits: Ask, Globalwits: Advisor, Globalwits: Chat, Ask:, Advisor:",
+        description="Comma-separated subject prefixes that route to the AI Trade Decision Advisor chatbot",
+    )
+    session_check_hours: float = Field(
+        default=12.0,
+        description="Hours between proactive GTIS6.0 session health checks in globalwits-mail",
     )
 
     @property

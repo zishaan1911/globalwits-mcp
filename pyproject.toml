@@ -18,8 +18,6 @@ dependencies = [
     "pydantic-settings>=2.6.0",
     "python-dotenv>=1.0.0",
     "keyring>=25.0.0",
-    "starlette>=0.40.0",
-    "uvicorn>=0.30.0",
 ]
 
 [project.optional-dependencies]
@@ -32,13 +30,13 @@ dev = [
 globalwits-mcp = "globalwits_mcp.server:main"
 globalwits-auth = "globalwits_mcp.scraper.auth:main"
 globalwits-inspect = "globalwits_mcp.scraper.inspector:main"
-globalwits-web = "globalwits_mcp.web.__main__:main"
+globalwits-mail = "globalwits_mcp.inbox:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-globalwits_mcp = ["ui/dist/*.html", "web/static/*"]
+globalwits_mcp = ["ui/dist/*.html"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

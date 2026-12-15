@@ -92,12 +92,7 @@ The three monthly reports for APP Timber:
 Each covers the previous 12 whole months (`date_window: previous_12_months`; `previous_6_months`
 also exists). 4-digit codes are expanded to the 6- and 8-digit codes GlobalWits uses.
 
-**Reusing saved data.** With `reuse_saved_data: true` a template keeps the shipments it fetches,
-month by month, in `.state/trade_store/`. The next run takes the months that are final from there
-and fetches only the rest, in one query, so a monthly 12-month report asks GlobalWits for about the
-last three months instead of all twelve. A month is final once it was fetched at least 60 days after
-it ended (customs records keep arriving for weeks) and that fetch was not cut off by the row limit.
-Delete a folder under `.state/trade_store/` to fetch its filters from scratch.
+**Automatic monthly caching & complete data fetching.** Reports fetch **all matching rows** (no 100-row cap) using GTIS6.0's native 1-shot Export, chunked month by month and cached automatically in `.state/trade_store/`. Past months are marked final once fetched at least 60 days after month-end and reused on subsequent runs so only recent/open months hit GTIS6.0. Delete a folder under `.state/trade_store/` to force a fresh fetch for those filters.
 
 ### 4. Use via Antigravity MCP
 `install.ps1` registers the `globalwits` MCP server in `~/.gemini/config/mcp_config.json` and installs the skill `.agents/skills/globalwits-reporting/SKILL.md` to `~/.gemini/config/skills/`.
@@ -182,70 +177,57 @@ and verification, slider and unlock prompts are never touched: those are still y
 closed popup is listed in the job's progress, and a screenshot is kept in `.state/popups/` (the last
 30). If a popup still gets in the way, send one of those screenshots so it can be handled too.
 
-## Scheduled email reports and web access
+## Natural-language Email-to-Report & Scheduled Reports (`globalwits-mail`)
 
-`globalwits-web` is a small service that runs your report templates on a schedule (daily, weekly,
-monthly, quarterly or yearly) and emails the workbooks through Gmail. It also serves a simple,
-password-protected web page for running reports, downloading them and managing schedules from any
-device, including your phone. Run all commands from the project folder (`.venv/bin/...` on Linux and macOS).
+`globalwits-mail` is a lightweight background daemon that runs **both** the recurring report scheduler (daily, weekly, monthly, quarterly, yearly) and a **natural-language IMAP Email-to-Report bot**. No public web server, Tailscale Funnel, open ports, or login passwords are needed.
 
-**1. Set up Gmail.** Turn on 2-Step Verification for the sending Gmail account, create an
-[app password](https://myaccount.google.com/apppasswords), and add both to `.env`:
+**1. Set up Gmail (SMTP + IMAP).** Turn on 2-Step Verification for the mailbox, create an [app password](https://myaccount.google.com/apppasswords), and add it to `.env` along with your allowed senders:
 
-```
+```ini
 GLOBALWITS_SMTP_USER=reports@yourcompany.com
 GLOBALWITS_SMTP_PASSWORD=abcd efgh ijkl mnop
+GLOBALWITS_INBOX_ALLOWED_SENDERS=@yourcompany.com
 ```
 
-Check it with `.\.venv\Scripts\globalwits-web test-email`.
+Verify email delivery with:
+```powershell
+.\.venv\Scripts\python -m globalwits_mcp.inbox test-email
+```
 
-**2. Choose the web password** (at least 20 characters; `--generate` makes a strong random one):
+**2. Start the bot + scheduler (or install login autostart):**
 
 ```powershell
-.\.venv\Scripts\globalwits-web set-password --generate
+# Run in foreground:
+.\.venv\Scripts\python -m globalwits_mcp.inbox run
+
+# Or start automatically on Windows login / Linux systemd:
+.\.venv\Scripts\python -m globalwits_mcp.inbox autostart on
 ```
 
-**3. Start the service, and have it start at every login:**
+**3. Request reports, dossiers, or AI commercial advice by email (zero formatting required):**
+- **Reports (`Globalwits: Report ...` or plain English):**
+  - *"Send me the last 6 months of Indonesian MDF exports to Syria"*
+  - *"Run EU Sawn Timber to SEA for Malaysia only, previous quarter, and cc director@company.com"*
+- **Company 360° Dossiers (`Globalwits: Profile ...`):**
+  - *"Profile PT Sumatera Prima Fibreboard"* → 5-sheet dossier (`Executive Dossier` + AI brief, `Partner Roster`, `Specs & Pricing`, `Monthly Trend`, `Shipments`).
+- **AI Trade Decision Advisor (`Globalwits: Ask ...` / `Globalwits: Advisor ...`):**
+  - *"Globalwits: Ask should we shift European Oak sourcing from Germany to Poland based on the last 12 months?"*
+  - Pulls live/cached GTIS6.0 data across up to 4 slices, attaches a custom Excel workbook (`Decision Memo` + AI-designed comparison tables + `Underlying Data`), and writes a balanced commercial recommendation (Direct Answer, Key Findings, Risks & Trade-Offs, Next Steps). Reply in-thread for multi-turn follow-ups.
+- **Manage schedules & Address Book by email:**
+  - Reply to any finished report with *"save this template, and schedule monthly"*, or email *"list my schedules"*, *"pause Syria MDF schedule"*, *"add john@company.com to SEA Sales"*.
+- **Proactive session watchdog:** Automatically checks GTIS6.0 session health every 12 hours (`GLOBALWITS_SESSION_CHECK_HOURS`) and emails you early if re-authentication is needed before a scheduled run fails.
 
-```powershell
-.\.venv\Scripts\globalwits-web autostart on
-```
+**Managing templates, schedules & Address Book in Report Studio:**
+- Open the **Report Studio** panel in Antigravity (`globalwits_open_studio`) to manage:
+  - **Report Studio**: Build ad-hoc reports or templates with inline **Browse HS Catalog**, default `Send To` / `CC` / per-country `Split` delivery, and one-click Address Book preset insertion.
+  - **Reports**: Open, Preview, **Email** (with `To`, `CC`, note & presets), open folder, or **Delete** workbooks.
+  - **Schedules**: Create, edit, pause/resume, run now, or delete recurring schedules.
+  - **Address Book**: Save reusable recipient groups (e.g., *SEA Sales*, *Management CC*) stored in `.state/contacts.json`.
 
-This uses Task Scheduler on Windows, a systemd user service on Linux, and launchd on macOS. To run it
-in a terminal instead, use `globalwits-web serve`. Then open http://127.0.0.1:8765 on this computer.
-Schedules only run while the service runs. A run missed while the computer was off happens once
-when the service is back.
-
-**4. Reach it from other devices with Tailscale Funnel.** Install [Tailscale](https://tailscale.com/download)
-on this computer and sign in. In the Tailscale admin console, turn on HTTPS certificates and allow
-Funnel for this device ([guide](https://tailscale.com/kb/1223/funnel)). Then run:
-
-```powershell
-.\.venv\Scripts\globalwits-web funnel on
-```
-
-It prints an address like `https://your-pc.your-tailnet.ts.net`. Open it on any device and log in
-with the web password. Put the address in `.env` as `GLOBALWITS_PUBLIC_URL` so the emails link to it.
-`globalwits-web funnel off` takes it offline again.
-
-**How schedules work**
-- A schedule picks a report template, how often it runs, the time (the server's local time) and who gets it.
-- A template split by country (one workbook per ID, MY, TH, VN) can send each country's workbook to
-  its own people: in the schedule form, one line per country, such as `ID: salesid@company.com`.
-  A workbook whose country has no line goes to the general recipients. Cc addresses get every email.
-- By default each run covers the period that just ended: the previous calendar month for monthly runs,
-  the previous quarter for quarterly runs (they run in January, April, July and October), and so on.
-  You can pick another period, or keep the template's own.
-- Workbooks over 20 MB are linked instead of attached (`GLOBALWITS_MAX_ATTACHMENT_MB`).
-- If a run fails, for example because GlobalWits wants its verification slider, an email goes to the
-  sending address instead of the recipients. Sign in again from Antigravity, then use **Run & send now**.
-- Scheduled runs write the AI brief and classify species with the Antigravity CLI (`agy`), so it must
-  be signed in on this computer. The computed insights are always included.
-- The service and Antigravity take turns with GlobalWits: a run waits while the other one is using it.
-
-**Security:** the web app listens on 127.0.0.1 only; Funnel adds HTTPS. The password is stored as a
-scrypt hash in `.state/web_auth.json`. Failed logins are rate limited (5 per 15 minutes per client).
-Running `set-password` again signs everyone out.
+**Security:**
+- Only senders matching `GLOBALWITS_INBOX_ALLOWED_SENDERS` (exact address or `@domain.com`) are processed; if unset, only `GLOBALWITS_SMTP_USER` itself is allowed.
+- Unrelated or unauthorized emails are left unread; `Auto-Submitted` and bot-authored replies are ignored to prevent loops.
+- The mail daemon and Antigravity share a portal lock so runs take turns safely on GTIS6.0.
 
 ## Maintenance
 

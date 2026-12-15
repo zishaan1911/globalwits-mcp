@@ -174,7 +174,7 @@ class GlobalWitsClient:
                     )
 
                 for chunk_idx, hs_batch in enumerate(hs_chunks):
-                    if len(all_records) >= query.limit:
+                    if query.limit is not None and len(all_records) >= query.limit:
                         break
                     if chunk_idx > 0:
                         await asyncio.sleep(max(2.5, self.settings.rate_limit_delay_s))
@@ -299,20 +299,29 @@ class GlobalWitsClient:
                             if upgraded:
                                 page_size_upgraded = True
 
-                        remaining = query.limit - len(all_records)
+                        remaining = (query.limit - len(all_records)) if query.limit is not None else None
                         page_num = 1
-                        est_pages = min(50, max(1, (remaining + max(10, last_page_count) - 1) // max(10, last_page_count)))
-                        _emit(
-                            f"{batch_tag}: fallback page {page_num}/{est_pages} ({len(all_records) + len(chunk_rows)} / {min(query.limit, total_available or query.limit)} rows)"
+                        page_size = max(10, last_page_count)
+                        target_total = (
+                            min(remaining, total_available)
+                            if remaining is not None and total_available is not None
+                            else (remaining if remaining is not None else total_available)
                         )
-                        for _ in range(est_pages - 1):
-                            if len(chunk_rows) >= remaining:
+                        est_pages = max(1, (target_total + page_size - 1) // page_size) if target_total else None
+                        page_label = f"{page_num}/{est_pages}" if est_pages else str(page_num)
+                        total_label = str(target_total) if target_total is not None else "all"
+                        _emit(
+                            f"{batch_tag}: fallback page {page_label} ({len(all_records) + len(chunk_rows)} / {total_label} rows)"
+                        )
+                        while True:
+                            if remaining is not None and len(chunk_rows) >= remaining:
                                 break
                             if total_available is not None and len(chunk_rows) >= total_available:
                                 break
                             next_btn = page.locator(".el-pagination button.btn-next:not([disabled])").first
                             if await next_btn.count() == 0 or not await next_btn.is_visible():
                                 break
+                            before_count = len(chunk_rows)
                             page_event.clear()
                             await asyncio.sleep(self.settings.rate_limit_delay_s)
                             await next_btn.click()
@@ -338,9 +347,12 @@ class GlobalWitsClient:
                                         "complete the GTIS6.0 unlock prompt, and retry."
                                     )
                                 raise RuntimeError(api_error)
+                            if len(chunk_rows) == before_count:
+                                break
                             page_num += 1
+                            page_label = f"{page_num}/{est_pages}" if est_pages else str(page_num)
                             _emit(
-                                f"{batch_tag}: fallback page {page_num}/{est_pages} ({len(all_records) + len(chunk_rows)} / {min(query.limit, total_available or query.limit)} rows)"
+                                f"{batch_tag}: fallback page {page_label} ({len(all_records) + len(chunk_rows)} / {total_label} rows)"
                             )
                         batch_records = parse_records_from_dicts(chunk_rows)
 
@@ -353,7 +365,7 @@ class GlobalWitsClient:
                             seen_ids.add(dedup_key)
                             all_records.append(rec)
 
-                return all_records[: query.limit]
+                return all_records[: query.limit] if query.limit is not None else all_records
             finally:
                 await browser.close()
 

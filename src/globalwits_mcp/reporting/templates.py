@@ -37,6 +37,7 @@ DEFAULT_OUTPUT_VIEWS: list[str] = [
     "by_supplier",
     "by_species",
     "monthly",
+    "yoy",
     "shipments",
 ]
 
@@ -72,7 +73,7 @@ class ReportTemplate(BaseModel):
     direction: TradeDirection = TradeDirection.ALL
     start_date: date | None = None
     end_date: date | None = None
-    limit: int = Field(default=1000, ge=1, le=50_000)
+    limit: int | None = Field(default=None, ge=1, le=500_000)
     top_n: int = Field(default=25, ge=3, le=100)
     output_prefix: str | None = None
     split_by: SplitBy = Field(
@@ -92,12 +93,18 @@ class ReportTemplate(BaseModel):
         description="Run AI/LLM species classification on unique product descriptions for Purchaser x Species view",
     )
     reuse_saved_data: bool = Field(
-        default=False,
+        default=True,
         description="Keep fetched shipments month by month and fetch only the months not yet final on the next run",
     )
     ai_insights: bool = Field(
         default=True,
         description="Add an 'AI Insights' sheet: computed findings plus an AI-written brief (Antigravity CLI first)",
+    )
+    recipients: list[str] = Field(default_factory=list, description="Default email recipients (To)")
+    cc: list[str] = Field(default_factory=list, description="Default CC email recipients")
+    split_recipients: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description="Per-country-slice email recipients, e.g. {'ID': ['salesid@company.com']}",
     )
 
 

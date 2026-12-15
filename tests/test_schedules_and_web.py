@@ -6,7 +6,6 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from starlette.testclient import TestClient
 
 PASSWORD = "correct horse battery staple 42"
 
@@ -151,100 +150,12 @@ def test_large_workbooks_are_linked_not_attached(project: Path, monkeypatch) -> 
     from globalwits_mcp import mailer
 
     monkeypatch.setenv("GLOBALWITS_MAX_ATTACHMENT_MB", "0.001")
-    monkeypatch.setenv("GLOBALWITS_PUBLIC_URL", "https://box.tail1234.ts.net")
     big = project / "big.xlsx"
     big.write_bytes(b"x" * 5000)
     result = {"ok": True, "summary": {"output_path": str(big), "title": "Big", "total_shipments": 1}}
     _subject, text, _html, attachments = mailer.compose_report_email(schedule_name="Big", result=result)
     assert attachments == []
-    assert "Too large to attach: big.xlsx" in text and "https://box.tail1234.ts.net" in text
-
-
-# --- web app ---------------------------------------------------------------------------------
-
-
-@pytest.fixture
-def client(project: Path) -> TestClient:
-    from globalwits_mcp.web import app as web_app, auth
-
-    auth.set_password(PASSWORD)
-    web_app._limiter = auth.LoginLimiter()
-    return TestClient(web_app.create_app())  # no `with`: the scheduler loop stays off
-
-
-def _login(client: TestClient) -> None:
-    res = client.post("/api/login", json={"password": PASSWORD}, headers={"X-GlobalWits": "1"})
-    assert res.status_code == 200, res.text
-
-
-def test_web_password_rules_and_session_tokens(project: Path) -> None:
-    from globalwits_mcp.web import auth
-
-    with pytest.raises(ValueError):
-        auth.set_password("too short")
-    auth.set_password(PASSWORD)
-    assert auth.verify_password(PASSWORD) and not auth.verify_password(PASSWORD + "x")
-    token = auth.new_session_token()
-    assert auth.session_valid(token)
-    assert not auth.session_valid(token[:-2] + "xx")
-    auth.set_password(PASSWORD + " new")  # a new password signs everybody out
-    assert not auth.session_valid(token)
-    assert len(auth.generate_password()) >= auth.MIN_PASSWORD_LENGTH
-
-
-def test_web_requires_login_and_blocks_csrf(client: TestClient) -> None:
-    assert client.get("/").status_code == 200
-    assert client.get("/api/state").status_code == 401
-    assert client.get("/files/2026-12-10/r.xlsx").status_code == 401
-    # Without the custom header a cross-site form could send, POSTs are refused even with a session.
-    _login(client)
-    assert client.post("/api/schedules", json={}).status_code == 403
-    res = client.post(
-        "/api/schedules", json={}, headers={"X-GlobalWits": "1", "Origin": "https://evil.example"}
-    )
-    assert res.status_code == 403
-    res = client.get("/api/state")
-    assert res.status_code == 200 and res.headers["X-Frame-Options"] == "DENY"
-    assert "default-src 'self'" in res.headers["Content-Security-Policy"]
-
-
-def test_web_login_rate_limit(client: TestClient) -> None:
-    h = {"X-GlobalWits": "1"}
-    for _ in range(5):
-        assert client.post("/api/login", json={"password": "wrong password wrong password"}, headers=h).status_code == 401
-    assert client.post("/api/login", json={"password": PASSWORD}, headers=h).status_code == 429
-
-
-def test_web_manage_schedules_and_download(client: TestClient, project: Path) -> None:
-    _login(client)
-    h = {"X-GlobalWits": "1"}
-    res = client.post(
-        "/api/schedules",
-        json={"name": "Q", "template_name": "sawn", "frequency": "quarterly", "day": 2, "recipients": ["a@example.com"]},
-        headers=h,
-    )
-    assert res.status_code == 200, res.text
-    sid = res.json()["schedule"]["id"]
-    assert res.json()["schedule"]["description"].startswith("Quarterly on day 2")
-
-    bad = client.post("/api/schedules", json={"name": "X", "template_name": "sawn", "recipients": ["nope"]}, headers=h)
-    assert bad.status_code == 400 and "valid email" in bad.json()["message"]
-
-    state = client.get("/api/state").json()
-    assert [t["name"] for t in state["templates"]] == ["sawn"]
-    assert state["schedules"][0]["id"] == sid and state["email"]["configured"] is True
-    assert "sender@example.com" not in str(state)  # sender address is masked
-
-    assert client.put(f"/api/schedules/{sid}", json={"enabled": False}, headers=h).json()["schedule"]["enabled"] is False
-    assert client.delete(f"/api/schedules/{sid}", headers=h).status_code == 200
-
-    report = project / "reports" / "2026-12-10" / "r.xlsx"
-    report.parent.mkdir(parents=True, exist_ok=True)
-    report.write_bytes(b"PK")
-    assert client.get("/files/2026-12-10/r.xlsx").content == b"PK"
-    (project / "secret.xlsx").write_bytes(b"no")
-    assert client.get("/files/..%2Fsecret.xlsx").status_code == 404
-    assert client.get("/files/../secret.xlsx").status_code in (401, 404)
+    assert "Too large to attach: big.xlsx" in text
 
 
 async def test_scheduler_loop_starts_due_schedules_once(project: Path, monkeypatch) -> None:

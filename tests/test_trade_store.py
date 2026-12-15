@@ -14,7 +14,7 @@ def _rec(d: date, value: float = 100.0) -> ShipmentRecord:
     return ShipmentRecord(shipment_date=d, hs_code="440791", importer="Buyer", exporter="Seller", value_usd=value)
 
 
-def _query(start: date, end: date, limit: int = 1000) -> SearchQuery:
+def _query(start: date, end: date, limit: int | None = None) -> SearchQuery:
     return SearchQuery(hs_codes=["440791"], destination_countries=["INDONESIA"], start_date=start, end_date=end, limit=limit)
 
 
@@ -48,24 +48,32 @@ def test_key_ignores_dates_and_limit() -> None:
 async def test_second_run_fetches_only_months_not_final(tmp_path: Path) -> None:
     store, portal = TradeStore(tmp_path), FakePortal()
 
-    # 1 Jan 2027: everything is fetched once.
+    # 1 Jan 2027: each of the 12 months is fetched individually and saved immediately.
     recs, stats = await fetch_with_store(store, _query(date(2026, 1, 1), date(2026, 12, 31)), portal, today=date(2027, 1, 1))
-    assert len(recs) == 12 and portal.asked == [(date(2026, 1, 1), date(2026, 12, 31))]
+    assert len(recs) == 12 and len(portal.asked) == 12
+    assert portal.asked[0] == (date(2026, 1, 1), date(2026, 1, 31))
+    assert portal.asked[-1] == (date(2026, 12, 1), date(2026, 12, 31))
     assert stats["reused_months"] == []
 
-    # 1 Feb 2027: Jan-Oct 2026 were fetched 60+ days after they ended, so they are final.
+    # 1 Feb 2027: Feb-Oct 2026 were fetched 60+ days after they ended, so only Nov, Dec 2026 & Jan 2027 are fetched.
+    portal.asked.clear()
     recs, stats = await fetch_with_store(store, _query(date(2026, 2, 1), date(2027, 1, 31)), portal, today=date(2027, 2, 1))
-    assert portal.asked[-1] == (date(2026, 11, 1), date(2027, 1, 31))
+    assert portal.asked == [
+        (date(2026, 11, 1), date(2026, 11, 30)),
+        (date(2026, 12, 1), date(2026, 12, 31)),
+        (date(2027, 1, 1), date(2027, 1, 31)),
+    ]
     assert stats["reused_months"][0] == "2026-02" and stats["reused_months"][-1] == "2026-10"
     assert sorted(r.shipment_date for r in recs) == [date(2026 + (m > 12), (m - 1) % 12 + 1, 15) for m in range(2, 14)]
 
 
 async def test_a_cut_off_fetch_is_never_final(tmp_path: Path) -> None:
     store, portal = TradeStore(tmp_path), FakePortal()
-    q = _query(date(2026, 1, 1), date(2026, 3, 31), limit=3)  # the portal returns 3 = the limit
+    q = _query(date(2026, 1, 1), date(2026, 3, 31), limit=1)  # 1 row per month == the per-query limit
     await fetch_with_store(store, q, portal, today=date(2026, 12, 1))
+    portal.asked.clear()
     await fetch_with_store(store, q, portal, today=date(2026, 12, 2))
-    assert len(portal.asked) == 2 and portal.asked[1][0] == date(2026, 1, 1)
+    assert len(portal.asked) == 3 and portal.asked[0] == (date(2026, 1, 1), date(2026, 1, 31))
 
 
 async def test_mid_month_end_is_not_saved_as_a_whole_month(tmp_path: Path) -> None:

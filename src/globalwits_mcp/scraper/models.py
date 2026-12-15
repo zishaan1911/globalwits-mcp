@@ -39,7 +39,7 @@ class SearchQuery(BaseModel):
     direction: TradeDirection = Field(default=TradeDirection.ALL, description="Import, export, or all")
     start_date: date | None = Field(default=None, description="Start date (inclusive, YYYY-MM-DD)")
     end_date: date | None = Field(default=None, description="End date (inclusive, YYYY-MM-DD)")
-    limit: int = Field(default=500, ge=1, le=50_000, description="Max shipment rows to return/export")
+    limit: int | None = Field(default=None, ge=1, le=500_000, description="Optional max shipment rows (None = fetch all matching rows)")
     auto_expand_to_8: bool = Field(
         default=True,
         description="Auto-discover & cache active 8-digit HS codes from GTIS6.0 to enable 1-shot native Export",
