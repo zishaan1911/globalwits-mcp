@@ -32,6 +32,7 @@ from globalwits_mcp import jobs
 from globalwits_mcp.alarm import beeping
 from globalwits_mcp.config import LOGIN_COMMAND, GlobalWitsSettings
 from globalwits_mcp.scraper.auth import is_login_url
+from globalwits_mcp.scraper.blockage import BlockageError, detect_blockage_dialog, resolve_blockage
 from globalwits_mcp.scraper.export_parser import parse_export_file
 from globalwits_mcp.scraper.models import (
     RateLimitedError,
@@ -328,6 +329,15 @@ class TradeSearchPage:
         message = f"GTIS6.0 API error (code={body.get('code')}): {body.get('msg')}"
         if body.get("code") != LOCKED_CODE:
             raise RuntimeError(message)
+        try:
+            if await detect_blockage_dialog(self.page) is None:
+                await self.guard.dismiss()  # clear notices while Vue renders the unlock dialog
+            async with self.guard.paused():
+                await resolve_blockage(self.page, emit=self.emit)
+        except BlockageError as exc:
+            self.emit(f"Automatic unlock did not complete ({exc}); falling back...")
+        else:
+            raise UnlockedError("GlobalWits was unlocked")
         if not self.headless:
             self.emit(
                 "GTIS6.0 unlock required (code=50020): please complete the unlock in the visible Chromium window..."

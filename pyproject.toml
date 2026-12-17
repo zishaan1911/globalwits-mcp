@@ -18,6 +18,7 @@ dependencies = [
     "pydantic-settings>=2.6.0",
     "python-dotenv>=1.0.0",
     "keyring>=25.0.0",
+    "globalwits-utils @ git+https://github.com/khoryz666/globalwits-utils.git",
 ]
 
 [project.optional-dependencies]
