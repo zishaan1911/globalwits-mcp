@@ -32,6 +32,7 @@ from globalwits_mcp.reporting.species_classifier import classify_records_species
 from globalwits_mcp.reporting.templates import load_templates, resolve_date_window
 from globalwits_mcp.reporting.trade_store import TradeStore, fetch_with_store
 from globalwits_mcp.scraper.client import GlobalWitsClient
+from globalwits_mcp.scraper.sources import without_double_counting
 from globalwits_mcp.scraper.models import SearchQuery, ShipmentRecord
 
 ADVISOR_PLANNER_PROMPT = """You are the senior AI Trade & Commercial Decision Advisor for APP Timber.
@@ -102,6 +103,9 @@ Respond ONLY with a single JSON object:
 Rules:
 - Cite exact figures ($/m³, m³, USD, shipment counts, partner share %) strictly from the provided data. Never invent numbers.
 - Be transparent about data caveats (e.g., low shipment count, estimated volumes, missing specs).
+- Each slice lists its destinations (top_destinations); report them, and never say destinations are missing when that list has entries.
+- shipments_without_value counts bill-of-lading records, which name the parties and the cargo but carry no USD value: count them as shipments, and do not let them lower averages or buyer shares.
+- The data is a mix of national customs records and shipping manifests, not one country's complete exports: say so when the user asks for a company's total exports.
 - Design 1-2 clean custom_tables tailored to the user's exact question when data is present (empty list [] if no data was pulled)."""
 
 
@@ -139,10 +143,20 @@ def _summarize_slice(label: str, records: list[ShipmentRecord]) -> tuple[dict[st
     total_val = float(df["Value (USD)"].sum())
     total_vol = float(df["Volume (m³)"].dropna().sum())
     prices = df["Price ($/m³)"].dropna()
-    top_buyers = [
-        {"name": str(k), "value_usd": round(float(v), 2), "share_pct": round(float(v) / total_val * 100, 1) if total_val else 0}
-        for k, v in df.groupby("Customer")["Value (USD)"].sum().sort_values(ascending=False).head(8).items()
-    ]
+    def _ranked(column: str) -> list[dict[str, Any]]:
+        """By value, then by shipments: bill-of-lading records name the parties but carry no value."""
+        grouped = df.groupby(column).agg(val=("Value (USD)", "sum"), n=("Value (USD)", "size"))
+        return [
+            {
+                "name": str(k),
+                "shipments": int(r["n"]),
+                "value_usd": round(float(r["val"]), 2),
+                "share_pct": round(float(r["val"]) / total_val * 100, 1) if total_val else 0,
+            }
+            for k, r in grouped.sort_values(["val", "n"], ascending=False).head(8).iterrows()
+        ]
+
+    top_buyers = _ranked("Customer")
     top_suppliers = [
         {"name": str(k), "value_usd": round(float(v), 2), "share_pct": round(float(v) / total_val * 100, 1) if total_val else 0}
         for k, v in df.groupby("Supplier")["Value (USD)"].sum().sort_values(ascending=False).head(8).items()
@@ -164,6 +178,8 @@ def _summarize_slice(label: str, records: list[ShipmentRecord]) -> tuple[dict[st
     summary = {
         "label": label,
         "shipments": len(df),
+        "shipments_without_value": int((df["Value (USD)"] <= 0).sum()),
+        "top_destinations": _ranked("Destination"),
         "total_value_usd": round(total_val, 2),
         "total_volume_m3": round(total_vol, 2),
         "avg_usd_m3": round(total_val / total_vol, 2) if total_vol > 0 else None,
@@ -426,6 +442,10 @@ async def handle_advisor_email(
             origins = cg.expand(countries=list(pq.get("origin_countries") or []), group=pq.get("origin_group"))
             dests = cg.expand(countries=list(pq.get("destination_countries") or []), group=pq.get("destination_group"))
             raw_hs = [str(c).strip() for c in (pq.get("hs_codes") or []) if str(c).strip()]
+            if pq.get("buyer") or pq.get("supplier"):
+                # A company search is narrow already, and bill-of-lading sources (e.g. Global Shipping)
+                # record no HS code: filtering by product would drop all of their shipments.
+                raw_hs = []
             expanded_hs = catalog.expand_codes(raw_hs, expand_4digit=True) if raw_hs else []
             q = SearchQuery(
                 hs_codes=expanded_hs,
@@ -438,9 +458,16 @@ async def handle_advisor_email(
                 limit=None,
             )
             recs, _ = await fetch_with_store(store, q, lambda fq: client.search_shipments(fq))
+            recs, set_aside = without_double_counting(recs)
             if recs:
                 await classify_records_species(recs, cache_path=cfg.state_dir / "species_cache.json")
             summary, ledger = _summarize_slice(label, recs)
+            if set_aside:
+                summary["statistics_left_out"] = {
+                    "rows": len(set_aside),
+                    "value_usd": round(sum(r.value_usd or 0 for r in set_aside), 2),
+                    "why": "trade statistics counting the same trade as the shipment records; not added to totals",
+                }
             slice_summaries.append(summary)
             ledger_rows.extend(ledger)
 

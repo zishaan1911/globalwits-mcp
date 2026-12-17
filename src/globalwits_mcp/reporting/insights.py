@@ -60,11 +60,12 @@ class InsightReport(BaseModel):
 
 def _usd(v: float) -> str:
     v = float(v or 0)
-    if abs(v) >= 1e6:
-        return f"${v / 1e6:,.2f}M"
-    if abs(v) >= 1e3:
-        return f"${v / 1e3:,.0f}K"
-    return f"${v:,.0f}"
+    sign, v = ("-" if v < 0 else ""), abs(v)
+    if v >= 1e6:
+        return f"{sign}${v / 1e6:,.2f}M"
+    if v >= 1e3:
+        return f"{sign}${v / 1e3:,.0f}K"
+    return f"{sign}${v:,.0f}"
 
 
 def _pct(v: float, signed: bool = False) -> str:
@@ -132,6 +133,9 @@ def compute_insights(df: pd.DataFrame, row_limit: int | None = None) -> InsightR
     n = len(df)
     m = report.metrics
     m.update({"shipments": n, "total_value_usd": round(total, 2), "avg_shipment_usd": round(total / n, 2) if n else 0})
+    # Trade-statistics rows are monthly totals by HS code: no companies, no product, not shipments.
+    stat_rows = df["Statistics"].astype(bool) if "Statistics" in df else pd.Series(False, index=df.index)
+    row_word = "rows" if stat_rows.any() else "shipments"
 
     # --- Coverage: was the query truncated? -------------------------------------------------
     if row_limit and n >= row_limit:
@@ -301,7 +305,8 @@ def compute_insights(df: pd.DataFrame, row_limit: int | None = None) -> InsightR
             )
 
     # --- Pricing ($/kg) -----------------------------------------------------------------------
-    priced = df[(df["Weight (kg)"] > 0) & (df["Value (USD)"] > 0)].copy()
+    # Statistics rows mix every species of an HS code, so a species median means nothing for them.
+    priced = df[(df["Weight (kg)"] > 0) & (df["Value (USD)"] > 0) & ~stat_rows].copy()
     m["rows_with_weight"] = int(len(priced))
     if len(priced) >= 5:
         priced["usd_per_kg"] = priced["Value (USD)"] / priced["Weight (kg)"]
@@ -366,20 +371,31 @@ def compute_insights(df: pd.DataFrame, row_limit: int | None = None) -> InsightR
             findings.append(
                 Finding(
                     category="Lanes",
-                    headline=f"Top trade lane: {o.title()} → {d.title()} with {_pct(r['sum'] / total)} of value ({int(r['count'])} shipments).",
+                    headline=f"Top trade lane: {o.title()} → {d.title()} with {_pct(r['sum'] / total)} of value ({int(r['count'])} {row_word}).",
                     tone="neutral",
                 )
             )
 
     # --- Data quality ---------------------------------------------------------------------------
     no_weight = float((df["Weight (kg)"] <= 0).mean())
-    unspecified = float(df["Species"].isin(UNSPECIFIED).mean())
+    described = df[~stat_rows]
+    # Trade statistics have no product description, so species can only come from shipments.
+    unspecified = float(described["Species"].isin(UNSPECIFIED).mean()) if len(described) else 0.0
     m["data_quality"] = {"rows_missing_weight": round(no_weight, 4), "rows_unspecified_species": round(unspecified, 4)}
     issues = []
     if no_weight >= 0.2:
-        issues.append(f"{_pct(no_weight)} of shipments have no weight, so $/kg covers only the rest")
+        issues.append(
+            "No shipment records a weight, so there is no $/kg; prices are per m³ where volumes are given"
+            if no_weight >= 0.999
+            else f"{_pct(no_weight)} of shipments have no weight, so $/kg covers only the rest"
+        )
     if unspecified >= 0.2:
         issues.append(f"{_pct(unspecified)} have no identifiable species")
+    if stat_rows.any():
+        issues.append(
+            f"{_pct(float(stat_rows.mean()))} of rows are national trade statistics (monthly totals per product code), "
+            "which name no companies and no product"
+        )
     if issues:
         findings.append(
             Finding(

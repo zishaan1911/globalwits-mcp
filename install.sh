@@ -94,7 +94,7 @@ config.setdefault("mcpServers", {})[name] = {
     "args": ["-m", "globalwits_mcp.server"],
     "env": {
         "GLOBALWITS_BASE_URL": "https://g4.globalwits.cn",
-        "GLOBALWITS_HEADLESS": "true",
+        "GLOBALWITS_HEADLESS": "false",
     },
 }
 path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")

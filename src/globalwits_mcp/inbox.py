@@ -33,7 +33,7 @@ import subprocess
 import sys
 from typing import Any
 
-from globalwits_mcp import contacts, mailer, schedules
+from globalwits_mcp import contacts, jobs, mailer, schedules
 from globalwits_mcp.config import GlobalWitsSettings, get_settings
 from globalwits_mcp.reporting.country_groups import load_country_groups
 from globalwits_mcp.reporting.hs_catalog import load_hs_catalog
@@ -1194,8 +1194,9 @@ async def poll_inbox_once(cfg: GlobalWitsSettings | None = None) -> int:
     msgs = await asyncio.to_thread(_fetch_unread_messages, cfg)
     handled = 0
     for m in msgs:
-        if await process_incoming_message(m, cfg):
-            handled += 1
+        with jobs.urgent():  # someone is waiting for the answer
+            if await process_incoming_message(m, cfg):
+                handled += 1
     return handled
 
 

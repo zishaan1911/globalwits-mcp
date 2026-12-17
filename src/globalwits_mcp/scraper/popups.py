@@ -211,6 +211,8 @@ class PopupGuard:
         except Exception:
             pass
         url = new_page.url
+        if url.startswith(("chrome-extension://", "chrome://")):
+            return  # a tab of one of the user's extensions, or one they opened themselves
         try:
             await new_page.close()
         except Exception:

@@ -18,6 +18,7 @@ from globalwits_mcp.reporting import companies, price_sheets
 from globalwits_mcp.reporting.insights import InsightReport
 from globalwits_mcp.reporting.species_classifier import refine_species_by_origin
 from globalwits_mcp.scraper.models import SearchQuery, ShipmentRecord
+from globalwits_mcp.scraper.sources import is_statistics, source_name
 
 # APP Timber palette and shared cell styles (see theme.py)
 from globalwits_mcp.reporting.theme import (
@@ -85,6 +86,7 @@ class ReportSummary(BaseModel):
     total_weight_kg: float
     unique_buyers: int
     unique_suppliers: int
+    statistics_rows: int = Field(0, description="Rows from trade-statistics sources: monthly totals with no companies, not shipments")
     unique_species: int = 0
     unique_hs_codes: int
     total_volume_m3: float = Field(0.0, description="Solid wood (logs, sawn timber, panels) only; veneer is not in m³")
@@ -136,6 +138,8 @@ def _records_to_df(records: list[ShipmentRecord]) -> pd.DataFrame:
                 "Weight (kg)": r.weight_kg if r.weight_kg is not None else 0.0,
                 "Value (USD)": r.value_usd if r.value_usd is not None else 0.0,
                 "Bill of Lading": r.bill_of_lading,
+                "Data Source": source_name(r.raw.get("SID")),
+                "Statistics": is_statistics(r.raw.get("SID")),
                 **price_sheets.spec_columns(r),
             }
         )
@@ -252,8 +256,9 @@ def _build_summary_sheet(
     total_shipments = len(df)
     total_val = float(df["Value (USD)"].sum()) if not df.empty else 0.0
     total_wt = float(df["Weight (kg)"].sum()) if not df.empty else 0.0
-    uniq_buyers = int(df["Purchaser"].nunique()) if not df.empty else 0
-    uniq_suppliers = int(df["Supplier"].nunique()) if not df.empty else 0
+    uniq_buyers = _named_count(df, "Purchaser")
+    uniq_suppliers = _named_count(df, "Supplier")
+    stats_rows = _statistics_rows(df)
     uniq_species = int(df["Species"].nunique()) if not df.empty else 0
     uniq_hs = int(df["HS Code"].nunique()) if not df.empty else 0
     avg_val = (total_val / total_shipments) if total_shipments else 0.0
@@ -270,6 +275,9 @@ def _build_summary_sheet(
         ["Unique Species", uniq_species],
         ["Unique HS Codes", uniq_hs],
     ]
+    if stats_rows:
+        kpi_rows[0] = ["Total Shipments", total_shipments - stats_rows]
+        kpi_rows.insert(1, ["Trade-statistics rows (monthly totals, no company names)", stats_rows])
     _style_table(ws, start_row=5, headers=["Metric", "Value"], rows=kpi_rows)
     formats = [FMT_INT, FMT_USD, FMT_USD, FMT_INT, FMT_USD, FMT_INT, FMT_INT, FMT_INT, FMT_INT]
     for offset, fmt in enumerate(formats):
@@ -695,6 +703,7 @@ def _build_raw_data_sheet(ws: Worksheet, df: pd.DataFrame) -> None:
         "Weight (kg)",
         "Value (USD)",
         "Bill of Lading",
+        "Data Source",
     ]
     rows = [[row[h] for h in headers] for _, row in df.iterrows()]
     last_row = _style_table(
@@ -738,6 +747,12 @@ def _append_views_to_workbook(
         return wb.create_sheet(title=safe)
 
     normalized = resolve_views(views)
+    # A sheet per customer or supplier would only say "Unknown" when the data names no companies
+    # (national trade statistics, several customs sources).
+    if not df.empty and not _named_count(df, "Purchaser"):
+        normalized = [v for v in normalized if v != "by_customer"]
+    if not df.empty and not _named_count(df, "Supplier"):
+        normalized = [v for v in normalized if v != "by_supplier"]
     if insights is not None and not {"executive_summary", "summary"} & set(normalized):
         _build_insights_sheet(_next_sheet("AI Insights"), insights, title)
 
@@ -843,8 +858,9 @@ def build_excel_report(
         total_shipments=len(records),
         total_value_usd=round(float(df["Value (USD)"].sum()) if not df.empty else 0.0, 2),
         total_weight_kg=round(float(df["Weight (kg)"].sum()) if not df.empty else 0.0, 2),
-        unique_buyers=int(df["Purchaser"].nunique()) if not df.empty else 0,
-        unique_suppliers=int(df["Supplier"].nunique()) if not df.empty else 0,
+        unique_buyers=_named_count(df, "Purchaser"),
+        unique_suppliers=_named_count(df, "Supplier"),
+        statistics_rows=_statistics_rows(df),
         unique_species=int(df["Species"].nunique()) if not df.empty else 0,
         unique_hs_codes=int(df["HS Code"].nunique()) if not df.empty else 0,
         **_volume_summary_fields(df),
@@ -852,6 +868,15 @@ def build_excel_report(
         sheets=list(wb.sheetnames),
         **_insight_summary_fields(insights),
     )
+
+
+def _named_count(df: pd.DataFrame, col: str) -> int:
+    """Companies with a name: trade statistics and many customs sources record none ("Unknown")."""
+    return int(df.loc[~df[col].isin(("Unknown", "")), col].nunique()) if not df.empty else 0
+
+
+def _statistics_rows(df: pd.DataFrame) -> int:
+    return int(df["Statistics"].sum()) if not df.empty and "Statistics" in df else 0
 
 
 def _volume_summary_fields(df: pd.DataFrame) -> dict:
@@ -915,8 +940,9 @@ def build_multi_slice_workbook(
         total_shipments=len(all_records),
         total_value_usd=round(float(all_df["Value (USD)"].sum()) if not all_df.empty else 0.0, 2),
         total_weight_kg=round(float(all_df["Weight (kg)"].sum()) if not all_df.empty else 0.0, 2),
-        unique_buyers=int(all_df["Purchaser"].nunique()) if not all_df.empty else 0,
-        unique_suppliers=int(all_df["Supplier"].nunique()) if not all_df.empty else 0,
+        unique_buyers=_named_count(all_df, "Purchaser"),
+        unique_suppliers=_named_count(all_df, "Supplier"),
+        statistics_rows=_statistics_rows(all_df),
         unique_species=int(all_df["Species"].nunique()) if not all_df.empty else 0,
         unique_hs_codes=int(all_df["HS Code"].nunique()) if not all_df.empty else 0,
         **_volume_summary_fields(all_df),

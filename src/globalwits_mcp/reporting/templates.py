@@ -58,7 +58,7 @@ class ReportTemplate(BaseModel):
     )
     hs_auto_expand_to_8: bool = Field(
         default=True,
-        description="Auto-discover & cache active 8-digit HS codes from GTIS6.0 to unlock 1-shot native Export",
+        description="No longer used (every matching row is read, whatever the code length); kept for saved templates",
     )
     product_desc: str | None = None
     buyer: str | None = None

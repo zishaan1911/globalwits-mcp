@@ -6,18 +6,21 @@ minutes. Tools therefore start a job, return its id at once, and callers poll `s
 All portal-touching jobs share one lock, so two runs never drive the GlobalWits session at the
 same time (parallel browsers on one account are the quickest way to trip code=50020 rate limits).
 The lock also holds across processes (the MCP server in Antigravity and the web/scheduler service),
-through an OS file lock on .state/portal.lock.
+through an OS file lock on .state/portal.lock. A report asked for by email goes first: a long run
+pauses between two requests, lets it finish, and then continues.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 import contextlib
+from contextvars import ContextVar
 from datetime import datetime, timezone
 import os
 from pathlib import Path
 import sys
+import time
 from typing import Any
 import uuid
 
@@ -76,28 +79,100 @@ def _unlock_file(fd: int) -> None:
         pass
 
 
+# An urgent run refreshes its note while it waits, so one left behind by a crash is soon ignored.
+URGENT_NOTE_MAX_AGE_S = 30.0
+
+
+class _Turn:
+    """This task's hold on the portal."""
+
+    def __init__(self, fd: int, state_dir: Path, progress: ProgressFn | None, poll_s: float, urgent: bool) -> None:
+        self.fd = fd
+        self.state_dir = state_dir
+        self.progress = progress
+        self.poll_s = poll_s
+        self.urgent = urgent
+
+    def someone_urgent_waits(self) -> bool:
+        for note in self.state_dir.glob("portal.urgent-*"):
+            with contextlib.suppress(OSError):  # removed in the meantime
+                if time.time() - note.stat().st_mtime < URGENT_NOTE_MAX_AGE_S:
+                    return True
+        return False
+
+    async def acquire(self) -> None:
+        while not _try_lock_file(self.fd):
+            await asyncio.sleep(self.poll_s)
+
+
+_TURN: ContextVar[_Turn | None] = ContextVar("portal_turn", default=None)
+_URGENT: ContextVar[bool] = ContextVar("portal_urgent", default=False)
+
+
+@contextlib.contextmanager
+def urgent() -> Iterator[None]:
+    """Portal runs started inside this block go before long runs that are already under way."""
+    token = _URGENT.set(True)
+    try:
+        yield
+    finally:
+        _URGENT.reset(token)
+
+
 @contextlib.asynccontextmanager
 async def portal_file_lock(progress: ProgressFn | None = None, poll_s: float = 3.0) -> AsyncIterator[None]:
     """Hold .state/portal.lock while driving the portal, waiting for another process if needed.
 
-    The OS releases the lock if the holding process dies, so a crash never leaves it stuck.
+    Does nothing when this task already holds it. The OS releases the lock if the holding process
+    dies, so a crash never leaves it stuck.
     """
     from globalwits_mcp.config import get_settings
 
-    path: Path = get_settings().state_dir / "portal.lock"
-    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    if _TURN.get() is not None:
+        yield
+        return
+    state_dir: Path = get_settings().state_dir
+    fd = os.open(state_dir / "portal.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    turn = _Turn(fd, state_dir, progress, poll_s, _URGENT.get())
     try:
         if not _try_lock_file(fd):
             if progress:
                 progress("Waiting for a GlobalWits run in another window or the scheduler to finish...")
-            while not _try_lock_file(fd):
-                await asyncio.sleep(poll_s)
+            if turn.urgent:
+                note = state_dir / f"portal.urgent-{uuid.uuid4().hex}"
+                try:
+                    while True:
+                        note.touch()
+                        if _try_lock_file(fd):
+                            break
+                        await asyncio.sleep(poll_s)
+                finally:
+                    note.unlink(missing_ok=True)
+            else:
+                await turn.acquire()
+        token = _TURN.set(turn)
         try:
             yield
         finally:
+            _TURN.reset(token)
             _unlock_file(fd)
     finally:
         os.close(fd)
+
+
+async def give_way() -> None:
+    """Between two portal requests: let a waiting email request go first, then take the portal back."""
+    turn = _TURN.get()
+    if turn is None or turn.urgent or not turn.someone_urgent_waits():
+        return
+    if turn.progress:
+        turn.progress("Paused: an email request goes first")
+    _unlock_file(turn.fd)
+    while turn.someone_urgent_waits():
+        await asyncio.sleep(turn.poll_s)
+    await turn.acquire()
+    if turn.progress:
+        turn.progress("Email request done, continuing")
 
 
 def _prune_finished() -> None:

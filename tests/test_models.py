@@ -147,26 +147,3 @@ def test_hs_catalog_loads_all_chapter_44_codes_and_expands_categories() -> None:
     assert "440321" in q.all_hs_codes
     assert "440399" in q.all_hs_codes
     assert len(q.all_hs_codes) == 14
-
-
-def test_hs8_cache_discovers_persists_and_expands_per_country(tmp_path: Path) -> None:
-    from globalwits_mcp.reporting.hs8_cache import HS8Cache
-
-    cache_file = tmp_path / "hs8_cache.yaml"
-    cache = HS8Cache(cache_file)
-    found = cache.record_from_raw_rows(
-        "INDONESIA",
-        [
-            {"HSCODE8": "44079990"},
-            {"HSCODE": "4407910000"},
-            {"HSCODE8": "44079910"},
-        ],
-    )
-    assert found == ["44079100", "44079910", "44079990"]
-    assert cache_file.exists()
-
-    # Reload from disk and verify expansion
-    reloaded = HS8Cache(cache_file)
-    expanded, uncached = reloaded.expand_codes(["440799", "440792"], country_scope="INDONESIA")
-    assert expanded == ["44079910", "44079990", "440792"]
-    assert uncached == ["440792"]

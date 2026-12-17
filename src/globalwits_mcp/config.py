@@ -64,8 +64,9 @@ class GlobalWitsSettings(BaseSettings):
         description="Root workspace directory for configs, state, downloads, and reports",
     )
     headless: bool = Field(
-        default=True,
-        description="Run Playwright headless for scraping queries (login is always headed)",
+        default=False,
+        description="Run report searches without a window. Off: reports show their window, so unlock prompts "
+        "can be completed and extensions are available (login is always headed)",
     )
     timeout_ms: int = Field(
         default=45_000,
@@ -77,7 +78,13 @@ class GlobalWitsSettings(BaseSettings):
     )
     rate_limit_delay_s: float = Field(
         default=3.5,
-        description="Polite delay between portal pagination/batch requests in seconds to avoid GTIS6.0 code=50020 rate limits",
+        description="Minimum seconds between the starts of two portal requests, to avoid GTIS6.0 code=50020 rate "
+        "limits. Lower is faster but makes the portal more likely to ask for a manual unlock",
+    )
+
+    unlock_wait_s: int = Field(
+        default=1800,
+        description="Seconds to wait, beeping, for someone to complete GTIS6.0's unlock prompt in a visible window",
     )
 
     # --- Email (Gmail SMTP) for scheduled reports ---------------------------------------------
@@ -112,6 +119,12 @@ class GlobalWitsSettings(BaseSettings):
         description="Hours between proactive GTIS6.0 session health checks in globalwits-mail",
     )
 
+    review_emails: bool = Field(
+        default=True,
+        description="Before an email with a workbook goes out, have the AI (agy first) check its text against the "
+        "workbook and send a corrected version when it finds mistakes",
+    )
+
     @property
     def smtp_configured(self) -> bool:
         return bool(self.smtp_user and self.smtp_password)
@@ -129,6 +142,11 @@ class GlobalWitsSettings(BaseSettings):
     @property
     def storage_state_path(self) -> Path:
         return self.state_dir / "storage_state.json"
+
+    @property
+    def extension_profile_dir(self) -> Path:
+        """Browser profile of the visible windows; keeps the extensions installed in them."""
+        return self.state_dir / "extension_profile"
 
     @property
     def site_map_path(self) -> Path:

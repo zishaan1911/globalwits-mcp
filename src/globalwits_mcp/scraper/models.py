@@ -42,7 +42,7 @@ class SearchQuery(BaseModel):
     limit: int | None = Field(default=None, ge=1, le=500_000, description="Optional max shipment rows (None = fetch all matching rows)")
     auto_expand_to_8: bool = Field(
         default=True,
-        description="Auto-discover & cache active 8-digit HS codes from GTIS6.0 to enable 1-shot native Export",
+        description="No longer used (every matching row is read, whatever the code length); kept for saved queries",
     )
 
     @property

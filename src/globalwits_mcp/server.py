@@ -35,7 +35,13 @@ from globalwits_mcp.reporting.excel_builder import (
     build_excel_report,
     build_multi_slice_workbook,
 )
-from globalwits_mcp.reporting.insights import BRIEF_SYSTEM_PROMPT, InsightReport, brief_from_dict, generate_insights
+from globalwits_mcp.reporting.insights import (
+    BRIEF_SYSTEM_PROMPT,
+    Finding,
+    InsightReport,
+    brief_from_dict,
+    generate_insights,
+)
 from globalwits_mcp.reporting.llm import llm_model, llm_provider, register_host_session
 from globalwits_mcp.reporting.hs_catalog import load_hs_catalog
 from globalwits_mcp.reporting.species_classifier import classify_records_species
@@ -52,6 +58,7 @@ from globalwits_mcp.reporting.templates import (
 )
 from globalwits_mcp.scraper.auth import check_session, login_until_ready
 from globalwits_mcp.scraper.client import GlobalWitsClient
+from globalwits_mcp.scraper.sources import source_name, without_double_counting
 from globalwits_mcp.scraper.models import (
     RateLimitedError,
     SearchQuery,
@@ -1317,6 +1324,7 @@ async def _run_generate_report_impl(
 
     # Execute queries and classify species
     fetched_slices: list[tuple[str, list[ShipmentRecord], SearchQuery]] = []
+    statistics_set_aside: dict[str, dict[str, Any]] = {}
     species_stats: list[dict[str, Any]] = []
     total_slices = len(slices_to_run)
     for slice_idx, (label, q) in enumerate(slices_to_run, start=1):
@@ -1348,6 +1356,14 @@ async def _run_generate_report_impl(
                 "message": str(exc),
                 "action_required": f"Run `{LOGIN_COMMAND}` to complete the GTIS6.0 unlock challenge manually, then retry.",
             }
+        recs, set_aside = without_double_counting(recs)
+        if set_aside:
+            value = sum(r.value_usd or 0 for r in set_aside)
+            statistics_set_aside[label] = {"rows": len(set_aside), "value_usd": round(value, 2),
+                                           "sources": sorted({source_name(r.raw.get("SID")) for r in set_aside})}
+            if progress_cb:
+                progress_cb(f"{slice_prefix}: left out {len(set_aside)} trade-statistics rows (${value:,.0f}) that "
+                            "count the same trade as the shipment records")
         if do_classify and recs:
             if progress_cb:
                 progress_cb(f"{slice_prefix}: classifying species for {len(recs)} shipments...")
@@ -1361,6 +1377,17 @@ async def _run_generate_report_impl(
     for label, recs, q in fetched_slices:
         ins = await _insights_for(label, recs, q)
         if ins is not None:
+            aside = statistics_set_aside.get(label)
+            if aside:
+                ins.findings.insert(0, Finding(
+                    category="Data",
+                    headline=(
+                        f"Totals cover the shipment records only. {aside['rows']} trade-statistics rows "
+                        f"(${aside['value_usd']:,.0f}, {', '.join(aside['sources'])}) were left out: they count the "
+                        "same trade from the other side, so adding them would double it."
+                    ),
+                    tone="warning",
+                ))
             insights_by_slice[label] = ins
 
     if len(fetched_slices) > 1 and effective_split_mode == "single_workbook":

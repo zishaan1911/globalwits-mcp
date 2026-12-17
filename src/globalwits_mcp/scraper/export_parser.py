@@ -265,11 +265,19 @@ def parse_dataframe(df: pd.DataFrame) -> list[ShipmentRecord]:
     return records
 
 
+_HIGHLIGHT = re.compile(r"</?font[^>]*>|</f\b[^>]*>?", re.IGNORECASE)
+
+
+def _unhighlight(value: Any) -> Any:
+    """GTIS6.0 wraps the words a search matched in <font color="red">...</font>; keep only the text."""
+    return _HIGHLIGHT.sub("", value) if isinstance(value, str) and "<f" in value.lower() else value
+
+
 def parse_records_from_dicts(rows: list[dict[str, Any]]) -> list[ShipmentRecord]:
     """Convert a list of raw JSON dicts into normalized ShipmentRecord objects."""
     if not rows:
         return []
-    return parse_dataframe(pd.DataFrame(rows))
+    return parse_dataframe(pd.DataFrame([{k: _unhighlight(v) for k, v in row.items()} for row in rows]))
 
 
 def parse_export_file(path: Path) -> list[ShipmentRecord]:

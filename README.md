@@ -71,6 +71,16 @@ Verify session health anytime:
 .\.venv\Scripts\python -m globalwits_mcp.scraper.auth status
 ```
 
+**Browser extensions:** visible GlobalWits windows are separate from your everyday Chrome, so they do not
+have its extensions. Add the ones you want once; they stay installed (in `.state/extension_profile`):
+
+```powershell
+.\.venv\Scripts\python -m globalwits_mcp.scraper.auth extensions
+```
+
+Close that window when you are done. Only one visible window at a time can use the extensions; a second one
+opens without them. Background (headless) runs never load extensions.
+
 ### 2. Inspect GTIS6.0 selectors & XHR endpoints (one-time)
 Run one sample search (**Condition Setting** → **Export**) while the inspector records the exact XHR endpoints and DOM controls to `.state/discovered_endpoints.json`:
 
@@ -92,7 +102,13 @@ The three monthly reports for APP Timber:
 Each covers the previous 12 whole months (`date_window: previous_12_months`; `previous_6_months`
 also exists). 4-digit codes are expanded to the 6- and 8-digit codes GlobalWits uses.
 
-**Automatic monthly caching & complete data fetching.** Reports fetch **all matching rows** (no 100-row cap) using GTIS6.0's native 1-shot Export, chunked month by month and cached automatically in `.state/trade_store/`. Past months are marked final once fetched at least 60 days after month-end and reused on subsequent runs so only recent/open months hit GTIS6.0. Delete a folder under `.state/trade_store/` to force a fresh fetch for those filters.
+**Automatic monthly caching & complete data fetching.** Reports read **every matching row**. Each search is checked against the filters GlobalWits actually received, and the number of rows against its own total. Results are read from the result pages (30 rows each, roughly 7 rows a second); GlobalWits' own Export is used only when it is sure to be complete, because it needs HS codes of 7+ digits, stops at 1,000 rows, has a limited allowance (Export → Export Times on the portal) and leaves out some sources, such as Malaysian exports.
+
+**If a run stops** (an error, a locked session, a cancelled job), the parts already read are kept for 10 days: run the same report again and it continues from there. If GTIS6.0 shows its unlock prompt in a visible window, the PC beeps until you complete it (up to 30 minutes, `GLOBALWITS_UNLOCK_WAIT_S`), and reading continues from the same page. Reports requested by email go first: a long run pauses for them.
+
+**Speed.** The first run of a large report is the slow one (a 57,000-row year takes about two hours); later runs fetch only the recent months. Fewer countries or HS codes make it faster. `GLOBALWITS_RATE_LIMIT_DELAY_S` in `.env` (default 3.5) is the minimum time between two requests; lowering it makes GlobalWits more likely to ask for an unlock.
+
+**Saved months.** Months are cached in `.state/trade_store/`. Past months are marked final once fetched at least 60 days after month-end and reused on subsequent runs so only recent/open months hit GTIS6.0. Delete a folder under `.state/trade_store/` to force a fresh fetch for those filters.
 
 ### 4. Use via Antigravity MCP
 `install.ps1` registers the `globalwits` MCP server in `~/.gemini/config/mcp_config.json` and installs the skill `.agents/skills/globalwits-reporting/SKILL.md` to `~/.gemini/config/skills/`.

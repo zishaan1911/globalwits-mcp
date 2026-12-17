@@ -212,6 +212,15 @@ def _clean(value) -> str:
     return "" if text == "Unknown" else text
 
 
+def _named(names: pd.Series) -> int:
+    """Distinct real names; trade statistics and some customs sources record none ("Unknown")."""
+    return int(names[~names.astype(str).str.strip().str.lower().isin(("unknown", ""))].nunique())
+
+
+def _stat_count(df: pd.DataFrame) -> int:
+    return int(df["Statistics"].sum()) if "Statistics" in df and not df.empty else 0
+
+
 def _ranked(df: pd.DataFrame, col: str) -> list[tuple[str, pd.DataFrame]]:
     """Groups by value, largest first, with an "Unknown" name always last."""
     return sorted(
@@ -402,10 +411,10 @@ def build_summary(
 
     total_value = float(df["Value (USD)"].sum()) if not df.empty else 0.0
     for label, value, fmt, col in (
-        ("Shipments", len(df), FMT_INT, 1),
+        ("Shipments" if not _stat_count(df) else "Rows (incl. trade statistics)", len(df), FMT_INT, 1),
         ("Total value (USD)", total_value, FMT_USD0, 2),
-        ("Customers", int(df["Purchaser"].nunique()) if not df.empty else 0, FMT_INT, 6),
-        ("Suppliers", int(df["Supplier"].nunique()) if not df.empty else 0, FMT_INT, 7),
+        ("Customers", _named(df["Purchaser"]) if not df.empty else 0, FMT_INT, 6),
+        ("Suppliers", _named(df["Supplier"]) if not df.empty else 0, FMT_INT, 7),
     ):
         ws.cell(row=row, column=col, value=label).font = FONT_KPI_LABEL
         cell = ws.cell(row=row + 1, column=col, value=value)
@@ -440,7 +449,7 @@ def build_summary(
         _put(ws, r, 3, fam_value, FMT_USD0, fill=fill)
         _put(ws, r, 4, fam_value / total_value if total_value else None, FMT_PCT, fill=fill)
         _put(ws, r, 6, amount, fill=fill).alignment = ALIGN_RIGHT
-        _put(ws, r, 7, f"{len(g):,} · {g['Purchaser'].nunique():,} · {g['Supplier'].nunique():,}",
+        _put(ws, r, 7, f"{len(g):,} · {_named(g['Purchaser']):,} · {_named(g['Supplier']):,}",
              fill=fill).alignment = ALIGN_RIGHT
     row += len(families_in(df)) + 3
 
@@ -451,7 +460,9 @@ def build_summary(
     ):
         ws.cell(row=row, column=col, value=heading).font = FONT_SECTION
         _header_row(ws, row + 1, [label, "Species", VALUE, "Share"], start_col=col)
-        for idx, (name, g) in enumerate(_ranked(df, group_col)[:10]):
+        if not _named(df[group_col]):
+            _put(ws, row + 2, col, "Not named in this data" + (" (national trade statistics)" if _stat_count(df) else ""))
+        for idx, (name, g) in enumerate([] if not _named(df[group_col]) else _ranked(df, group_col)[:10]):
             r = row + 2 + idx
             fill = FILL_ZEBRA if idx % 2 else None
             value = float(g["Value (USD)"].sum())

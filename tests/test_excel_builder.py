@@ -191,7 +191,7 @@ def test_legacy_views_still_available(tmp_path: Path) -> None:
     assert str(ws_ps["D4"].value).startswith("=IF(")
     ws_raw = wb["Raw Data"]
     assert ws_raw["C1"].value == "Species"
-    assert ws_raw.auto_filter.ref == "A1:O4"
+    assert ws_raw.auto_filter.ref == "A1:P4"  # last column: Data Source
 
 
 def test_empty_report_builds(tmp_path: Path) -> None:

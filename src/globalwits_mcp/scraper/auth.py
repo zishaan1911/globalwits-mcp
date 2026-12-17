@@ -9,10 +9,12 @@ import sys
 import urllib.parse
 
 import httpx
+from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page, async_playwright
 
 from globalwits_mcp.config import GlobalWitsSettings, get_settings
 from globalwits_mcp.credentials import get_credentials
+from globalwits_mcp.scraper.browser import WEB_STORE_URL, launch_profile, open_browser
 from globalwits_mcp.scraper.models import AuthStatus
 from globalwits_mcp.scraper.popups import PopupGuard
 
@@ -167,13 +169,9 @@ async def login_interactive(settings: GlobalWitsSettings | None = None) -> AuthS
     print("Once you see the Trade Search page, return here and press ENTER to save your session.")
 
     async with async_playwright() as pw:
-        browser = await pw.chromium.launch(headless=False)
-        try:
-            context_kwargs = {}
-            if state_path.exists():
-                context_kwargs["storage_state"] = str(state_path)
-            context = await browser.new_context(**context_kwargs)
-            page = await context.new_page()
+        async with open_browser(
+            pw, cfg, headless=False, storage_state=state_path if state_path.exists() else None, emit=print
+        ) as (context, page):
             await page.goto(cfg.trade_search_url, wait_until="domcontentloaded")
 
             # Wait for user confirmation in terminal so 2FA/CAPTCHAs are never interrupted
@@ -189,8 +187,22 @@ async def login_interactive(settings: GlobalWitsSettings | None = None) -> AuthS
                 current_url=current_url,
                 message=f"Session saved to {state_path}.",
             )
-        finally:
-            await browser.close()
+
+
+async def manage_extensions(settings: GlobalWitsSettings | None = None) -> None:
+    """Open the visible windows' browser profile so the user can add extensions; wait until it is closed."""
+    cfg = settings or get_settings()
+    async with async_playwright() as pw:
+        context = await launch_profile(pw, cfg, no_viewport=True)
+        closed = asyncio.Event()
+        context.on("close", lambda *_: closed.set())
+        page = context.pages[0] if context.pages else await context.new_page()
+        print("Add the extensions you want from the Chrome Web Store, then close the window.")
+        try:
+            await page.goto(WEB_STORE_URL, wait_until="domcontentloaded")
+        except PlaywrightError as exc:
+            print(f"The Web Store did not load ({str(exc).splitlines()[0]}). You can still use the window.")
+        await closed.wait()
 
 
 LOGIN_URL_PATH = "/login"
@@ -352,13 +364,15 @@ async def login_until_ready(
             emit(f"Automatic sign-in didn't work ({outcome}). Opening a window to sign in manually...")
 
     async with async_playwright() as pw:
-        browser = await pw.chromium.launch(headless=False)
-        try:
-            context_kwargs: dict = {"user_agent": CHROME_USER_AGENT, "viewport": {"width": 1360, "height": 960}}
-            if state_path.exists():
-                context_kwargs["storage_state"] = str(state_path)
-            context = await browser.new_context(**context_kwargs)
-            page = await context.new_page()
+        async with open_browser(
+            pw,
+            cfg,
+            headless=False,
+            storage_state=state_path if state_path.exists() else None,
+            emit=emit,
+            user_agent=CHROME_USER_AGENT,
+            viewport={"width": 1360, "height": 960},
+        ) as (context, page):
             page.set_default_timeout(cfg.timeout_ms)
             guard = await PopupGuard(page, context, emit).start()
             await page.goto(cfg.trade_search_url, wait_until="domcontentloaded")
@@ -385,8 +399,6 @@ async def login_until_ready(
                 await asyncio.sleep(1.5)
             else:
                 emit(f"Timed out after {timeout_s}s waiting for sign-in.")
-        finally:
-            await browser.close()
 
     return await check_session(cfg)
 
@@ -395,11 +407,20 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="GlobalWits GTIS6.0 session manager")
     parser.add_argument(
         "action",
-        choices=["login", "status"],
-        help="'login' to sign in (automatically if GLOBALWITS_USERNAME/PASSWORD are set in .env); 'status' to check",
+        choices=["login", "status", "extensions"],
+        help="'login' to sign in (automatically if GLOBALWITS_USERNAME/PASSWORD are set in .env); 'status' to check; "
+        "'extensions' to add browser extensions to the visible windows",
     )
     parser.add_argument("--manual", action="store_true", help="always sign in by hand in a visible window")
     args = parser.parse_args(argv)
+
+    if args.action == "extensions":
+        try:
+            asyncio.run(manage_extensions())
+        except PlaywrightError as exc:
+            print(f"Could not open the window. Close any other GlobalWits browser window and try again.\n{exc}")
+            return 1
+        return 0
 
     if args.action == "login" and (args.manual or not get_settings().has_credentials):
         status = asyncio.run(login_interactive())

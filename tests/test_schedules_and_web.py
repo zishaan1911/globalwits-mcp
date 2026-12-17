@@ -195,6 +195,37 @@ async def test_portal_lock_makes_runs_take_turns(project: Path) -> None:
     assert events == ["a in", "wait", "a out", "b in", "b out"]
 
 
+async def test_email_request_goes_before_a_long_run(project: Path) -> None:
+    import asyncio
+
+    from globalwits_mcp import jobs
+
+    events: list[str] = []
+
+    async def long_run() -> None:
+        async with jobs.portal_file_lock(events.append, poll_s=0.02):
+            for page in range(10):
+                await jobs.give_way()
+                events.append(f"page {page}")
+                await asyncio.sleep(0.03)
+
+    async def email() -> None:
+        await asyncio.sleep(0.08)
+        with jobs.urgent():
+            async with jobs.portal_file_lock(poll_s=0.02):
+                async with jobs.portal_file_lock(poll_s=0.02):  # already held: no deadlock
+                    events.append("email in")
+                    await asyncio.sleep(0.1)
+                    events.append("email out")
+
+    await asyncio.wait_for(asyncio.gather(long_run(), email()), 10)
+    at = events.index("email in")
+    assert events[at + 1] == "email out"
+    assert events[at - 1].startswith("Paused") and events[at + 2].startswith("Email request done")
+    assert [e for e in events if e.startswith("page")] == [f"page {n}" for n in range(10)]
+    assert not list((project / ".state").glob("portal.urgent-*"))
+
+
 async def test_each_country_file_goes_to_its_own_people_with_cc(project: Path, monkeypatch) -> None:
     from globalwits_mcp import mailer, schedules, server
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 import html
+import logging
 from pathlib import Path
 import re
 import smtplib
@@ -16,6 +17,8 @@ import ssl
 from typing import Any
 
 from globalwits_mcp.config import GlobalWitsSettings, get_settings
+
+log = logging.getLogger("globalwits.mailer")
 
 XLSX_MIME = ("application", "vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 _EMAIL_RE = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
@@ -50,6 +53,7 @@ def send_email(
     attachments: list[Path] | None = None,
     in_reply_to: str | None = None,
     settings: GlobalWitsSettings | None = None,
+    review: bool = True,
 ) -> None:
     cfg = settings or get_settings()
     if not cfg.smtp_configured:
@@ -59,6 +63,8 @@ def send_email(
         )
     if not to:
         raise MailError("No recipients.")
+    if review and cfg.review_emails and attachments:
+        text, html_body = _reviewed(subject, text, html_body, attachments)
 
     msg = EmailMessage()
     msg["From"] = formataddr((cfg.mail_from_name, cfg.smtp_user or ""))
@@ -98,11 +104,40 @@ def send_email(
         raise MailError(f"Could not send email: {exc}") from exc
 
 
+def _reviewed(subject: str, text: str, html_body: str | None, attachments: list[Path]) -> tuple[str, str | None]:
+    """The text checked by the AI against the attached workbooks; corrected when it found mistakes."""
+    from globalwits_mcp.reporting.review import review_email, text_to_html
+
+    result = review_email(subject, text, attachments)
+    if result.verdict == "revise" and result.revised_text:
+        log.info("Review corrected %r: %s", subject, "; ".join(result.issues) or "no details")
+        return result.revised_text, text_to_html(result.revised_text)
+    if result.issues:
+        log.info("Review of %r: %s", subject, "; ".join(result.issues))
+    return text, html_body
+
+
 def _fmt_money(v: Any) -> str:
     try:
         return f"${float(v):,.0f}"
     except (TypeError, ValueError):
         return "-"
+
+
+def _stats_line(s: dict) -> str:
+    """Shipments, value and named companies; trade-statistics rows are counted apart, as they are not shipments."""
+    rows, stats_rows = int(s.get("total_shipments") or 0), int(s.get("statistics_rows") or 0)
+    parts = []
+    if rows - stats_rows:
+        parts.append(f"{_fmt_int(rows - stats_rows)} shipments")
+    if stats_rows:
+        parts.append(f"{_fmt_int(stats_rows)} trade-statistics rows (monthly totals, no company names)")
+    parts.append(_fmt_money(s.get("total_value_usd")))
+    if s.get("unique_buyers") or s.get("unique_suppliers"):
+        parts.append(f"{_fmt_int(s.get('unique_buyers'))} customers, {_fmt_int(s.get('unique_suppliers'))} suppliers")
+    else:
+        parts.append("no company names in this data")
+    return ", ".join(parts)
 
 
 def _fmt_int(v: Any) -> str:
@@ -147,15 +182,16 @@ def compose_report_email(
     date_range = summaries[0].get("date_range", "") if summaries else ""
     subject = f"{title}" + (f" ({date_range})" if date_range else "")
 
-    text_lines = [f"{schedule_name}", ""]
+    # One report titled like the run would print its name twice.
+    same = len(summaries) == 1 and summaries[0].get("title") == schedule_name
+    text_lines = [] if same else [f"{schedule_name}", ""]
     html_parts = [
         "<div style='font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1f2933;max-width:640px'>",
-        f"<h2 style='margin:0 0 4px;font-size:18px'>{html.escape(schedule_name)}</h2>",
+        "" if same else f"<h2 style='margin:0 0 4px;font-size:18px'>{html.escape(schedule_name)}</h2>",
     ]
     for s in summaries:
         label = s.get("title", "Report")
-        stats = f"{_fmt_int(s.get('total_shipments'))} shipments, {_fmt_money(s.get('total_value_usd'))}"
-        stats += f", {_fmt_int(s.get('unique_buyers'))} customers, {_fmt_int(s.get('unique_suppliers'))} suppliers"
+        stats = _stats_line(s)
         text_lines += [label, f"  {s.get('date_range', '')}", f"  {stats}"]
         html_parts.append(
             f"<h3 style='margin:16px 0 2px;font-size:15px'>{html.escape(label)}</h3>"

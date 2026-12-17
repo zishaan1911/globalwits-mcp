@@ -1,0 +1,106 @@
+<!doctype html>
+<!-- A small stand-in for GTIS6.0 Trade Search, with the traits that broke real runs:
+     Escape toggles the filter panel, the open panel covers the results, a hidden pagination bar
+     comes first in the page, and Export can be refused or leave rows out. -->
+<html>
+<head>
+<style>
+  body { margin: 0; font: 14px sans-serif; }
+  .conditionPanel { position: fixed; left: 0; top: 40px; width: 500px; height: 500px; background: #eee; z-index: 11; }
+  .conditionPanel-background { position: fixed; left: 0; top: 40px; width: 100vw; height: 100vh; background: #0008; z-index: 10; }
+  .closed .conditionPanel { left: -500px; }
+  .closed .conditionPanel-background { width: 0; height: 0; }
+  .el-message-box__wrapper { position: fixed; inset: 0; z-index: 20; background: #fff8; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body class="closed">
+<button class="showConBtn">Condition setting</button>
+<div class="conditionPanel-background"></div>
+<div class="conditionPanel">
+  <div class="el-date-editor"><input placeholder="Start time"><input placeholder="End time"></div>
+  <div id="filters"></div>
+  <button class="filter-item el-button--success">OK</button>
+</div>
+<div hidden class="el-pagination">
+  <span class="el-pagination__sizes"><span class="el-select">10/page</span></span>
+  <button class="btn-next">next</button>
+</div>
+<button id="export">Export</button>
+<ul class="el-dropdown-menu myDropDown" hidden><li class="el-dropdown-menu__item">Export</li></ul>
+<div id="rows"></div>
+<div class="el-pagination" id="pages">
+  <span class="el-pagination__sizes"><span class="el-select">10/page</span></span>
+  <button class="btn-next" disabled>next</button>
+</div>
+<div class="el-select-dropdown" hidden>
+  <div class="el-select-dropdown__item">10/page</div>
+  <div class="el-select-dropdown__item">30/page</div>
+</div>
+<div class="el-message-box__wrapper" hidden><div class="el-message-box"><button class="el-button--primary">OK</button></div></div>
+<div class="verifyDialog" style="width:200px;height:200px" hidden>unlock</div>
+<script>
+const $ = s => document.querySelector(s);
+const FIELDS = ['Exporter1', 'Importer1', 'ProductDesc1', 'HSCODE', 'SITC', 'OrgCountry', 'DesCountry'];
+const component = value => ({ value, $emit(event, v) { if (event === 'input') this.value = v; } });
+for (const name of FIELDS) {
+  const el = document.createElement('div');
+  el.className = 'el-select';
+  el.innerHTML = '<input class="el-select__input">';
+  el.__vue__ = component([]);
+  $('#filters').append(el);
+}
+$('.el-date-editor').__vue__ = component([new Date(2026, 0, 1), new Date(2026, 11, 1)]);
+
+const togglePanel = () => document.body.classList.toggle('closed');
+$('.showConBtn').onclick = togglePanel;
+document.addEventListener('keydown', e => { if (e.key === 'Escape') togglePanel(); });
+
+let page = 1, size = 10, conditions = [];
+const ym = d => `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}`;
+async function post(isXls) {
+  const body = { queryModel: {
+    SearchModelArr: conditions.map(c => ({ SearchCon: [c] })),
+    PageModel: { CurrentPage: page, PageSize: size, IsXls: isXls ? '1' : '0' },
+  } };
+  return (await fetch('/api/TradeData/TradeSearch', { method: 'POST', body: JSON.stringify(body) })).json();
+}
+async function load() {
+  const answer = await post(false);
+  if (answer.code === 50020) $('.verifyDialog').hidden = false;
+  if (answer.code !== 20000) return;
+  const data = JSON.parse(answer.data);
+  $('#rows').textContent = `${data.responseList.length} rows of ${data.total}`;
+  $('#pages .btn-next').disabled = page * size >= data.total;
+}
+$('.filter-item').onclick = () => {
+  conditions = [{ FieldESKey: ['Months'], FieldValue: $('.el-date-editor').__vue__.value.map(ym) }];
+  document.querySelectorAll('#filters .el-select').forEach((el, i) => {
+    if (el.__vue__.value.length) conditions.push({ FieldESKey: [FIELDS[i]], FieldValue: el.__vue__.value });
+  });
+  page = 1;
+  document.body.classList.add('closed');
+  load();
+};
+$('#pages .btn-next').onclick = () => { page += 1; load(); };
+$('#pages').__vue__ = { handleCurrentChange(n) { page = n; load(); } };
+$('#pages .el-select').onclick = () => { $('.el-select-dropdown').hidden = !$('.el-select-dropdown').hidden; };
+document.querySelectorAll('.el-select-dropdown__item').forEach(el => el.onclick = () => {
+  size = parseInt(el.textContent); page = 1; $('.el-select-dropdown').hidden = true; load();
+});
+$('#export').onclick = () => { $('.myDropDown').hidden = false; };
+$('.myDropDown li').onclick = () => { $('.myDropDown').hidden = true; $('.el-message-box__wrapper').hidden = false; };
+$('.el-message-box__wrapper button').onclick = async () => {
+  $('.el-message-box__wrapper').hidden = true;
+  const answer = await post(true);
+  if (answer.code === 20000) location.href = answer.data;
+};
+fetch('/api/TradeCommon/CountryCode', { method: 'POST' });
+// The real page also searches by itself, without filters, shortly after loading.
+setTimeout(() => {
+  conditions = [{ FieldESKey: ['Months'], FieldValue: $('.el-date-editor').__vue__.value.map(ym) }];
+  load();
+}, 400);
+</script>
+</body>
+</html>

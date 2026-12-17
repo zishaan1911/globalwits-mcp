@@ -89,7 +89,7 @@ $entry = [pscustomobject]@{
     args    = @('-m', 'globalwits_mcp.server')
     env     = [pscustomobject]@{
         GLOBALWITS_BASE_URL = 'https://g4.globalwits.cn'
-        GLOBALWITS_HEADLESS = 'true'
+        GLOBALWITS_HEADLESS = 'false'
     }
 }
 if ($config.mcpServers.PSObject.Properties[$ServerName]) {

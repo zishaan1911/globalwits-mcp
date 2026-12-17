@@ -11,6 +11,7 @@ from typing import Any
 from playwright.async_api import Download, Response, async_playwright
 
 from globalwits_mcp.config import GlobalWitsSettings, get_settings
+from globalwits_mcp.scraper.browser import open_browser
 
 REDACTED_HEADERS = {"authorization", "cookie", "set-cookie", "x-token", "token"}
 
@@ -52,14 +53,9 @@ async def inspect_portal(settings: GlobalWitsSettings | None = None) -> dict[str
     print("3. Return here and press ENTER to save the discovered endpoints and DOM selectors.")
 
     async with async_playwright() as pw:
-        browser = await pw.chromium.launch(headless=False)
-        try:
-            context = await browser.new_context(
-                storage_state=str(cfg.storage_state_path),
-                accept_downloads=True,
-            )
-            page = await context.new_page()
-
+        async with open_browser(
+            pw, cfg, headless=False, storage_state=cfg.storage_state_path, emit=print, accept_downloads=True
+        ) as (_context, page):
             async def on_response(response: Response) -> None:
                 req = response.request
                 if req.resource_type not in ("xhr", "fetch"):
@@ -137,8 +133,6 @@ async def inspect_portal(settings: GlobalWitsSettings | None = None) -> dict[str
             print(f"\nSaved site map to: {cfg.site_map_path}")
             print(f"Captured {len(captured_requests)} XHR/fetch calls and {len(captured_downloads)} downloads.")
             return report
-        finally:
-            await browser.close()
 
 
 def main() -> int:

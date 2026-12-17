@@ -17,3 +17,6 @@ ui/node_modules/
 /reports/
 *.xlsx
 *.csv
+
+# Deleted report templates (restorable from the Studio)
+configs/reports/.trash/
