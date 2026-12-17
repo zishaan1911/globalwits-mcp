@@ -328,9 +328,22 @@ class TradeSearchPage:
         message = f"GTIS6.0 API error (code={body.get('code')}): {body.get('msg')}"
         if body.get("code") != LOCKED_CODE:
             raise RuntimeError(message)
+        from globalwits_mcp.scraper.captcha import solve_and_submit_captcha
+
+        self.emit("GTIS6.0 unlock required (code=50020): solving captcha...")
+        await self.page.wait_for_timeout(700)
+        async with self.guard.paused():
+            solved = await solve_and_submit_captcha(self.page, self.emit)
+        if solved:
+            await self.page.wait_for_timeout(400)
+            try:
+                await self.context.storage_state(path=str(self.state_path))
+            except Exception:
+                pass
+            raise UnlockedError("GlobalWits was unlocked")
         if not self.headless:
             self.emit(
-                "GTIS6.0 unlock required (code=50020): please complete the unlock in the visible Chromium window..."
+                "Could not solve the captcha automatically: please complete the unlock in the visible Chromium window..."
             )
             await self.page.bring_to_front()
             async with self.guard.paused(), beeping():  # the prompt is a dialog the user has to use
